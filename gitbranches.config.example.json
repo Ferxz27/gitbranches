@@ -1,0 +1,31 @@
+{
+  "defaultPort": 4320,
+  "enableHttpProbesByDefault": false,
+  "workspaceLabel": "",
+  "activeRoot": "./",
+  "agents": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "color": "#fb923c",
+      "branchPrefixes": ["claude/"],
+      "worktreePatterns": [".claude/worktrees", ".worktrees/claude"],
+      "commitTrailers": ["Claude", "Claude Code"]
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "color": "#38bdf8",
+      "branchPrefixes": ["cursor/"],
+      "worktreePatterns": [".cursor/worktrees", ".worktrees/cursor"],
+      "commitTrailers": ["Cursor"]
+    }
+  ],
+  "roots": [
+    {
+      "id": "workspace-principal",
+      "label": "Mis Proyectos",
+      "path": "./"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "name": "gitbranches-dashboard",
+  "version": "1.0.0",
+  "description": "Dashboard local independiente para visualizar repositorios Git, carriles configurables por agente/rama, grafo DAG interactivo de commits y avance de proyectos.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "license": "MIT",
+  "author": "Ferxz27",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ferxz27/gitbranches.git"
+  },
+  "homepage": "https://github.com/Ferxz27/gitbranches#readme",
+  "bugs": {
+    "url": "https://github.com/Ferxz27/gitbranches/issues"
+  },
+  "keywords": [
+    "git",
+    "branches",
+    "dag",
+    "worktrees",
+    "dashboard",
+    "ai-agents",
+    "nodejs",
+    "zero-dependencies"
+  ],
+  "scripts": {
+    "start": "node src/index.mjs --serve --port 4320",
+    "open": "node src/index.mjs --serve --open --port 4320",
+    "build": "node src/index.mjs",
+    "probe": "node src/index.mjs --probe",
+    "shortcut": "node scripts/create-desktop-shortcut.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check src/index.mjs src/config.mjs src/scanner/git-topology.mjs src/scanner/projects.mjs src/progress/evaluator.mjs src/ui/styles.mjs src/ui/client-script.mjs src/ui/render-html.mjs src/server/index.mjs scripts/create-desktop-shortcut.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

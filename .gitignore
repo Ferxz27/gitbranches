@@ -1,0 +1,11 @@
+node_modules/
+dist/
+gitbranches.config.json
+gitbranches.profiles.local.json
+.probe-cache.json
+.ecc-state.json
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
