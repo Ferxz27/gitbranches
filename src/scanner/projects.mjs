@@ -28,7 +28,8 @@ const TRACKED_DOC_PATHS = [
   'proyecto.json',
   'wrangler.toml',
   'wrangler.json',
-  '.deployment.json'
+  '.deployment.json',
+  '.github/workflows/deploy.yml'
 ];
 
 export function safeReadText(filePath) {
@@ -353,12 +354,17 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
     const lines = text.split(/\r?\n/);
     let currentStatusColIndex = -1;
     let currentOwnerColIndex = -1;
+    let currentTableColCount = 0;
+    const explicitStatusCellRe =
+      /^\s*(Completad[oa]|Verificad[oa]|Entregad[oa]|Configurad[oa]|Documentad[oa]|Preparad[oa]|Cerrad[oa]|Absorbid[oa]|Done|En curso|Activa|En progreso|In progress|Pendiente|En espera|Propuesta|Planificada|Todo|Cancelad[oa]|Fuera de alcance)\b/i;
+
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line.startsWith('|') || !line.endsWith('|')) {
-        if (!line) {
+        if (line && /^#{1,6}\s/.test(line)) {
           currentStatusColIndex = -1;
           currentOwnerColIndex = -1;
+          currentTableColCount = 0;
         }
         continue;
       }
@@ -369,6 +375,7 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
       if (/^(id|tarea|proyecto|estado|componente|etapa)$/i.test(firstCell)) {
         currentStatusColIndex = cells.findIndex((c) => /estado|status|dependencia/i.test(c));
         currentOwnerColIndex = cells.findIndex((c) => /ejecutor|agente|responsable|owner|assignee/i.test(c));
+        currentTableColCount = cells.length;
         continue;
       }
       if (!firstCell || /^[-:]+$/.test(firstCell)) {
@@ -376,6 +383,12 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
       }
       if (!/^([A-Z]{2,6}-\d+[A-Z0-9.\s/,-]*|PENDIENTE|001|WT-\d+.*)$/i.test(firstCell)) {
         continue;
+      }
+
+      if (currentTableColCount > 0 && cells.length !== currentTableColCount) {
+        currentStatusColIndex = -1;
+        currentOwnerColIndex = -1;
+        currentTableColCount = 0;
       }
 
       const id = firstCell;
@@ -405,32 +418,42 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
         }
       }
 
-      const statusTarget =
-        currentStatusColIndex >= 0 && currentStatusColIndex < cells.length
-          ? cells[currentStatusColIndex]
-          : fullRow;
+      let statusCell = '';
+      if (currentStatusColIndex >= 0 && currentStatusColIndex < cells.length) {
+        statusCell = cells[currentStatusColIndex];
+      } else {
+        const inferredCell = cells
+          .slice(2)
+          .find((c) => explicitStatusCellRe.test(c.replace(/\*\*/g, '').trim()));
+        statusCell = inferredCell || '';
+      }
+
+      const statusTarget = statusCell || fullRow;
+      const cleanStatusTarget = statusTarget.replace(/\*\*/g, '').trim();
 
       let status = 'pendiente';
-      if (/Cancelad[oa]|Fuera de alcance/i.test(statusTarget)) {
+      if (/Cancelad[oa]|Fuera de alcance/i.test(cleanStatusTarget)) {
         status = 'cancelada';
-      } else if (/^Pendiente\b/i.test(statusTarget.replace(/\*\*/g, '').trim())) {
+      } else if (/^Pendiente\b/i.test(cleanStatusTarget)) {
         status = 'pendiente';
       } else if (
         /Completad[oa]|Verificad[oa]|Entregad[oa]|Configurad[oa]|Documentad[oa]|Preparad[oa]|Cerrad[oa]|Absorbid[oa]|Done/i.test(
-          statusTarget
+          cleanStatusTarget
         ) &&
-        !/Propuesta|En espera/i.test(statusTarget)
+        (statusCell
+          ? !/^(Propuesta|En espera)\b/i.test(cleanStatusTarget)
+          : !/Propuesta|En espera/i.test(cleanStatusTarget))
       ) {
         status = 'completada';
-      } else if (/En curso|Activa|En progreso|In progress|Asignado\s*\/\s*Listo/i.test(statusTarget)) {
+      } else if (/En curso|Activa|En progreso|In progress|Asignado\s*\/\s*Listo/i.test(cleanStatusTarget)) {
         status = 'en_curso';
-      } else if (/En espera|Pendiente|Propuesta|Planificada|Todo/i.test(statusTarget)) {
+      } else if (/En espera|Pendiente|Propuesta|Planificada|Todo/i.test(cleanStatusTarget)) {
         status = 'pendiente';
       }
 
       const description = cells[1] ? cells[1].replace(/\*\*/g, '').trim() : '';
       const rawStatusText =
-        (currentStatusColIndex >= 0 && cells[currentStatusColIndex]) ||
+        statusCell ||
         cells[cells.length - 1] ||
         cells[2] ||
         '';

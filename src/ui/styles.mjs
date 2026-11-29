@@ -584,6 +584,95 @@ export const DASHBOARD_STYLES = `
 
     .objective-text { font-size: 0.87rem; color: #e2e8f0; }
 
+    .deploy-target-plain {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-block-start: 0.3rem;
+    }
+
+    .deploy-sites-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+      margin-block-start: 0.45rem;
+    }
+
+    .deploy-sites-prefix {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .deploy-site-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      min-block-size: 26px;
+      padding: 0.18rem 0.56rem;
+      border-radius: 7px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: #0a101d;
+      border: 1px solid var(--border);
+      text-decoration: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      max-inline-size: 100%;
+    }
+
+    .deploy-site-link:hover {
+      border-color: var(--codex);
+      background: #101b30;
+      color: #ffffff;
+    }
+
+    .deploy-site-label {
+      overflow-wrap: anywhere;
+    }
+
+    .deploy-site-status {
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 0.08rem 0.38rem;
+      border-radius: 5px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .deploy-site-link.is-ok {
+      border-color: var(--main-border);
+    }
+
+    .deploy-site-link.is-ok .deploy-site-status {
+      background: var(--main-bg);
+      color: var(--main);
+    }
+
+    .deploy-site-link.is-protected {
+      border-color: var(--codex-border);
+    }
+
+    .deploy-site-link.is-protected .deploy-site-status {
+      background: var(--codex-bg);
+      color: var(--codex);
+    }
+
+    .deploy-site-link.is-error {
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+
+    .deploy-site-link.is-error .deploy-site-status {
+      background: rgba(248, 113, 113, 0.14);
+      color: var(--danger);
+    }
+
+    .deploy-probe-meta {
+      font-size: 0.73rem;
+      color: var(--text-dim);
+    }
+
     .objective-label {
       font-size: 0.73rem;
       font-weight: 700;

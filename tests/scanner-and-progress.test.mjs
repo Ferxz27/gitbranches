@@ -509,3 +509,202 @@ test('Sonda HTTP asíncrona en vivo contra servidor local efímero: verifica HTT
     rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('Parser de docs/PLAN.md conserva columnas tras líneas en blanco y no marca pendiente por "Propuesta" en la descripción', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-plan-blankline-'));
+  const projDir = join(tempRoot, 'App-Plan');
+  try {
+    mkdirSync(join(projDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(projDir, 'docs', 'PLAN.md'),
+      [
+        '| ID | Tarea | Ejecutor | Rama/Worktree | Estado | Criterio |',
+        '| --- | --- | --- | --- | --- | --- |',
+        '| AP-001 | Base inicial | Codex | `main` | Completada | OK |',
+        '',
+        '| AP-002 | Actualizar tarjeta con la Propuesta 2 y arte En espera de revisión externa | Antigravity | `main` | Completada | `vitest run` PASS |',
+        ''
+      ].join('\n'),
+      'utf8'
+    );
+
+    const portfolio = collectPortfolioData(tempRoot, {
+      profilesPath: join(tempRoot, 'none.json')
+    });
+    const proj = portfolio.projects[0];
+    assert.equal(proj.tasks.length, 2);
+    assert.equal(proj.tasks[1].id, 'AP-002');
+    assert.equal(proj.tasks[1].status, 'completada');
+    assert.equal(proj.tasks[1].rawStatus, 'Completada');
+    assert.equal(proj.progressPercent, 90);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('KPI deployedOrDelivered cuenta únicamente proyectos con deployCheck.verified === true y separa listos sin desplegar', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-kpi-verified-'));
+  try {
+    const apiLocal = join(tempRoot, 'Api-Local');
+    mkdirSync(join(apiLocal, 'docs'), { recursive: true });
+    writeFileSync(
+      join(apiLocal, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| AL-001 | Core | Codex | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(apiLocal, 'proyecto.json'),
+      JSON.stringify({
+        name: 'Api Local',
+        deployment: { type: 'service_api', url: 'http://localhost:4399/health' }
+      }),
+      'utf8'
+    );
+
+    const webLive = join(tempRoot, 'Web-Verified');
+    mkdirSync(join(webLive, 'docs'), { recursive: true });
+    writeFileSync(
+      join(webLive, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| WV-001 | Deploy | Codex | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(webLive, 'proyecto.json'),
+      JSON.stringify({
+        name: 'Web Verified',
+        deployment: { type: 'web', url: 'https://verified.example', witnessFile: '.deployment.json' }
+      }),
+      'utf8'
+    );
+    writeFileSync(
+      join(webLive, '.deployment.json'),
+      JSON.stringify({ status: 'success', url: 'https://verified.example', deployedCommit: 'abc1234' }),
+      'utf8'
+    );
+
+    const portfolio = collectPortfolioData(tempRoot, { profilesPath: join(tempRoot, 'none.json') });
+    assert.equal(portfolio.metrics.deployedOrDelivered, 1);
+    assert.equal(portfolio.metrics.readyForDeploy, 1);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Detección multi-sitio (público + admin Access) desde workflow y paridad real de commit con /deploy-meta.json', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-multisite-meta-'));
+  const noProfiles = join(tempRoot, 'none.json');
+  let servedCommit = '0000001';
+
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/public' || req.url === '/public/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('ok');
+      return;
+    }
+    if (req.url === '/public/deploy-meta.json' || req.url === '/deploy-meta.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ commit: servedCommit, deployedAt: '2026-11-29T12:00:00Z' }));
+      return;
+    }
+    if (req.url === '/admin') {
+      res.writeHead(302, { Location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' });
+      res.end();
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+
+  await new Promise((resolveListen) => mockServer.listen(0, '127.0.0.1', resolveListen));
+  const { port } = mockServer.address();
+
+  try {
+    // Caso 1: Auto-detección de sitios desde wrangler.toml + deploy.yml
+    const wfDir = join(tempRoot, 'Dual-Workflow');
+    mkdirSync(join(wfDir, 'docs'), { recursive: true });
+    mkdirSync(join(wfDir, '.github', 'workflows'), { recursive: true });
+    writeFileSync(
+      join(wfDir, 'wrangler.toml'),
+      'name = "demo-public"\npages_build_output_dir = "dist"\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(wfDir, '.github', 'workflows', 'deploy.yml'),
+      [
+        'jobs:',
+        '  deploy:',
+        '    steps:',
+        '      - run: |',
+        '          wrangler pages deploy dist --project-name=demo-public --branch=main',
+        '          wrangler pages deploy dist-admin --project-name=demo-admin --branch=main'
+      ].join('\n'),
+      'utf8'
+    );
+
+    const offlinePortfolio = collectPortfolioData(tempRoot, { profilesPath: noProfiles });
+    const wfProj = offlinePortfolio.projects.find((p) => p.folder === 'Dual-Workflow');
+    assert.equal(wfProj.deploymentContract.url, 'https://demo-public.pages.dev');
+    assert.equal(wfProj.deploymentContract.sites.length, 2);
+    assert.equal(wfProj.deploymentContract.sites[0].role, 'public');
+    assert.equal(wfProj.deploymentContract.sites[1].role, 'admin');
+    assert.equal(wfProj.deploymentContract.sites[1].url, 'https://demo-admin.pages.dev');
+
+    // Caso 2: Sonda dual-site (200 público + 302 Access admin) + paridad de commit vía /deploy-meta.json
+    const liveDir = join(tempRoot, 'Dual-Live');
+    mkdirSync(join(liveDir, 'docs'), { recursive: true });
+    git(liveDir, ['init', '-b', 'main']);
+    writeFileSync(
+      join(liveDir, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| DL-001 | Release | Agente | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(liveDir, 'proyecto.json'),
+      JSON.stringify({
+        name: 'Dual Live',
+        deployment: {
+          type: 'web',
+          url: `http://127.0.0.1:${port}/public`,
+          verifyCommit: true,
+          metaPath: '/deploy-meta.json',
+          sites: [
+            { role: 'public', label: 'Público', url: `http://127.0.0.1:${port}/public`, expectedStatuses: [200] },
+            { role: 'admin', label: 'Admin (Access)', url: `http://127.0.0.1:${port}/admin`, expectedStatuses: [200, 302, 403] }
+          ]
+        }
+      }),
+      'utf8'
+    );
+    git(liveDir, ['add', '.']);
+    git(liveDir, ['commit', '-m', 'feat(DL-001): release dual site']);
+
+    const behindPortfolio = await collectPortfolioDataAsync(tempRoot, {
+      runHttpProbes: true,
+      profilesPath: noProfiles
+    });
+    const liveBehind = behindPortfolio.projects.find((p) => p.folder === 'Dual-Live');
+    assert.equal(liveBehind.deployCheck.verified, true);
+    assert.equal(liveBehind.deployCheck.hasPostDeployCommits, true);
+    assert.equal(liveBehind.deployCheck.commitParity, 'behind');
+    assert.equal(liveBehind.deployCheck.remoteCommit, '0000001');
+    assert.match(liveBehind.deployCheck.stateLabel, /cambios locales|posterior/i);
+    assert.equal(liveBehind.deployCheck.siteResults.length, 2);
+    assert.equal(liveBehind.deployCheck.siteResults[0].ok, true);
+    assert.equal(liveBehind.deployCheck.siteResults[1].ok, true);
+    assert.equal(liveBehind.deployCheck.siteResults[1].status, 302);
+    assert.equal(liveBehind.deployCheck.siteResults[1].protectedByAccess, true);
+
+    // Ahora producción coincide con HEAD
+    servedCommit = liveBehind.git.rootCommit;
+    const syncedPortfolio = await collectPortfolioDataAsync(tempRoot, {
+      runHttpProbes: true,
+      profilesPath: noProfiles
+    });
+    const liveSynced = syncedPortfolio.projects.find((p) => p.folder === 'Dual-Live');
+    assert.equal(liveSynced.deployCheck.commitParity, 'matched');
+    assert.equal(liveSynced.deployCheck.hasPostDeployCommits, false);
+  } finally {
+    await new Promise((resolveClose) => mockServer.close(resolveClose));
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});

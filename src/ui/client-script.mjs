@@ -22,6 +22,116 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
       return s.length > maxLen ? s.slice(0, maxLen - 1) + '…' : s;
     }
 
+    function isSafeHttpUrl(rawUrl) {
+      try {
+        const u = new URL(String(rawUrl || '').trim());
+        return u.protocol === 'https:' || u.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    }
+
+    function normalizeUrlKey(rawUrl) {
+      let s = String(rawUrl || '').trim().toLowerCase();
+      while (s.endsWith('/')) s = s.slice(0, -1);
+      return s;
+    }
+
+    function formatShortHost(rawUrl) {
+      try {
+        const u = new URL(rawUrl);
+        return u.host + (u.pathname && u.pathname !== '/' ? u.pathname : '');
+      } catch {
+        return String(rawUrl || '');
+      }
+    }
+
+    function formatProbeTimestamp(isoStr) {
+      if (!isoStr) return '';
+      const dt = new Date(isoStr);
+      if (Number.isNaN(dt.getTime())) return '';
+      return dt.toLocaleString('es-MX', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function renderDeploymentTargetHtml(p) {
+      const contractSites = Array.isArray(p.deploymentContract?.sites) ? p.deploymentContract.sites : [];
+      const probedSites = Array.isArray(p.deployCheck?.siteResults) ? p.deployCheck.siteResults : [];
+      const mergedSites = [];
+      const seen = new Set();
+
+      for (const s of probedSites) {
+        if (!isSafeHttpUrl(s?.url)) continue;
+        const key = normalizeUrlKey(s.url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        mergedSites.push(s);
+      }
+      for (const s of contractSites) {
+        if (!isSafeHttpUrl(s?.url)) continue;
+        const key = normalizeUrlKey(s.url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        mergedSites.push({ role: s.role, label: s.label, url: s.url, ok: null, status: null, protectedByAccess: false });
+      }
+      if (mergedSites.length === 0 && isSafeHttpUrl(p.deploymentContract?.url)) {
+        mergedSites.push({
+          role: 'public',
+          label: 'Web',
+          url: p.deploymentContract.url,
+          ok: p.deployCheck?.verified ? true : null,
+          status: p.deployCheck?.liveStatus ?? null,
+          protectedByAccess: false
+        });
+      }
+
+      if (mergedSites.length === 0) {
+        return '<div class="deploy-target-plain"><strong>Destino / Entorno:</strong> ' + escapeHtml(p.deploymentTarget) + '</div>';
+      }
+
+      const linksHtml = mergedSites.map((site) => {
+        const stateClass = site.ok === true
+          ? (site.protectedByAccess ? 'is-protected' : 'is-ok')
+          : site.ok === false
+            ? 'is-error'
+            : 'is-pending';
+        const statusText = typeof site.status === 'number'
+          ? (site.protectedByAccess ? 'Access ' + site.status : 'HTTP ' + site.status)
+          : (site.ok === true ? 'Verificado' : 'Sin sondear');
+        const labelPrefix = site.label ? site.label + ': ' : '';
+        return '<a class="deploy-site-link ' + stateClass + '" href="' + escapeHtml(site.url) + '" target="_blank" rel="noopener noreferrer">' +
+          '<span class="deploy-site-label">' + escapeHtml(labelPrefix + formatShortHost(site.url)) + '</span>' +
+          '<span class="deploy-site-status mono">' + escapeHtml(statusText) + '</span>' +
+        '</a>';
+      }).join('');
+
+      const metaParts = [];
+      const checkedLabel = formatProbeTimestamp(p.deployCheck?.checkedAt);
+      if (checkedLabel) {
+        metaParts.push('Sondeo: ' + checkedLabel);
+      }
+      const prodCommit = p.deployCheck?.remoteCommit || p.deployCheck?.deployedCommit;
+      if (prodCommit) {
+        const shortProd = String(prodCommit).slice(0, 7);
+        const parityText = p.deployCheck?.commitParity === 'matched'
+          ? 'en paridad con main'
+          : p.deployCheck?.hasPostDeployCommits
+            ? 'cambios posteriores en main'
+            : '';
+        metaParts.push('Prod: ' + shortProd + (parityText ? ' (' + parityText + ')' : ''));
+      }
+
+      return '<div class="deploy-sites-row">' +
+        '<span class="deploy-sites-prefix">Destino:</span>' +
+        linksHtml +
+        (metaParts.length > 0 ? '<span class="deploy-probe-meta mono">' + escapeHtml(metaParts.join(' · ')) + '</span>' : '') +
+      '</div>';
+    }
+
     function getProgressColor(pct) {
       if (pct >= 85) return 'linear-gradient(90deg, #10b981, #34d399)';
       if (pct >= 50) return 'linear-gradient(90deg, #0ea5e9, #38bdf8)';
@@ -310,7 +420,9 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
       const totalCommits = data.projects.reduce((acc, p) => acc + p.git.commits.length, 0);
       const totalWorktrees = data.projects.reduce((acc, p) => acc + p.git.worktrees.length, 0);
       const activeNames = data.projects.filter((p) => p.progressPercent >= 25).slice(0, 4).map((p) => p.shortName || p.folder).join(', ') || 'Ninguno aún';
-      const deployedNames = data.projects.filter((p) => p.progressPercent >= 80).slice(0, 4).map((p) => p.shortName || p.folder).join(', ') || 'En desarrollo';
+      const verifiedProjects = data.projects.filter((p) => p.deployCheck?.verified === true);
+      const deployedNames = verifiedProjects.slice(0, 4).map((p) => p.shortName || p.folder).join(', ') || 'Sin despliegues verificados';
+      const readySuffix = (m.readyForDeploy || 0) > 0 ? ' · +' + m.readyForDeploy + ' listo(s) sin verificar' : '';
 
       document.getElementById('kpi-container').innerHTML = \`
         <div class="kpi-card">
@@ -324,9 +436,9 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
           <div class="kpi-foot">\${escapeHtml(activeNames)}</div>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Desplegados / Entregables</span>
+          <span class="kpi-label">Desplegados / Verificados</span>
           <div class="kpi-value" style="color: var(--main);">\${m.deployedOrDelivered}</div>
-          <div class="kpi-foot">\${escapeHtml(deployedNames)}</div>
+          <div class="kpi-foot">\${escapeHtml(deployedNames + readySuffix)}</div>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Worktrees Git Activos</span>
@@ -454,6 +566,14 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
           \`;
         }).join('');
 
+        const deployBadgeClass = p.deployCheck?.verified
+          ? 'badge-main'
+          : p.progressPercent >= 80
+            ? 'badge-amber'
+            : p.progressPercent >= 25
+              ? 'badge-codex'
+              : 'badge-neutral';
+
         return \`
           <article class="project-card" id="proj-\${escapeHtml(p.id)}">
             <div class="project-header">
@@ -461,10 +581,11 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
                 <div class="proj-title-line">
                   \${p.iconDataUri ? \`<img class="proj-icon" src="\${p.iconDataUri}" alt="Ícono \${escapeHtml(p.shortName || p.folder)}" width="34" height="34" />\` : ''}
                   <h2 class="proj-name">\${escapeHtml(p.displayName)}</h2>
-                  <span class="badge \${p.progressPercent >= 80 ? 'badge-main' : p.progressPercent >= 25 ? 'badge-codex' : 'badge-neutral'}">
+                  <span class="badge \${deployBadgeClass}">
                     \${escapeHtml(p.deploymentState)}
                   </span>
-                  \${p.isAutoDetectedNew ? '<span class="badge badge-amber">✨ Detectado</span>' : ''}
+                  \${p.deployCheck?.verified && p.deployCheck?.hasPostDeployCommits ? '<span class="badge badge-amber">Cambios locales sin desplegar</span>' : ''}
+                  \${p.isAutoDetectedNew ? '<span class="badge badge-amber">Detectado</span>' : ''}
                 </div>
                 <div class="proj-meta">
                   <span>📂 Carpeta: <code class="mono">\${escapeHtml(p.folder)}</code></span>
@@ -483,9 +604,7 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
                 <div>
                   <span class="objective-label">🎯 Resumen y Objetivo</span>
                   <p class="objective-text">\${escapeHtml(p.finalObjective)}</p>
-                  <div style="font-size: 0.78rem; color: var(--text-muted); margin-block-start: 0.25rem;">
-                    <strong>Destino / Entorno:</strong> \${escapeHtml(p.deploymentTarget)}
-                  </div>
+                  \${renderDeploymentTargetHtml(p)}
                 </div>
                 <div>
                   <div class="pct-big">\${p.progressPercent}%</div>

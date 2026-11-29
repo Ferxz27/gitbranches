@@ -11,7 +11,11 @@ import {
   setActiveRoot,
   validateDirectoryPath
 } from '../config.mjs';
-import { collectPortfolioData, collectPortfolioDataAsync } from '../progress/evaluator.mjs';
+import {
+  collectPortfolioData,
+  collectPortfolioDataAsync,
+  hasStaleWebProbes
+} from '../progress/evaluator.mjs';
 import { renderDashboardHtml } from '../ui/render-html.mjs';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -149,7 +153,9 @@ export function startDashboardWatchServer({
   watchFiles = true,
   enableHttpProbes = false,
   artifactOutDir = null,
-  reuseIfRunning = false
+  reuseIfRunning = false,
+  probeRevalidateIntervalMs = 15 * 60 * 1000,
+  probeCooldownMs = 15 * 1000
 } = {}) {
   let config = loadConfig(configPath, rootPath || DEFAULT_PROJECTS_ROOT);
   let activeRoot = rootPath ? resolve(rootPath) : config.activeRoot;
@@ -166,7 +172,10 @@ export function startDashboardWatchServer({
 
   const sseClients = new Set();
   const watchers = [];
+  const probeInFlightByRoot = new Map();
+  const lastProbeTriggerByRoot = new Map();
   let debounceTimer = null;
+  let closed = false;
 
   const getUiMeta = () => ({
     roots: config.roots,
@@ -196,6 +205,40 @@ export function startDashboardWatchServer({
         sseClients.delete(res);
       }
     }
+  };
+
+  const triggerBackgroundProbeIfNeeded = (snapshot, targetRoot = activeRoot, { force = false } = {}) => {
+    if (!enableHttpProbes || closed) return false;
+    const resolvedTarget = resolve(targetRoot);
+    const rootKey = resolvedTarget.toLowerCase();
+    if (probeInFlightByRoot.get(rootKey)) return false;
+
+    const now = Date.now();
+    const lastTrigger = lastProbeTriggerByRoot.get(rootKey) || 0;
+    if (!force && now - lastTrigger < probeCooldownMs) return false;
+    if (!force && !hasStaleWebProbes(snapshot, probeRevalidateIntervalMs)) return false;
+
+    probeInFlightByRoot.set(rootKey, true);
+    lastProbeTriggerByRoot.set(rootKey, now);
+
+    collectPortfolioDataAsync(resolvedTarget, {
+      runHttpProbes: true,
+      agents: config.agents,
+      workspaceLabel: config.workspaceLabel
+    })
+      .then((probed) => {
+        if (closed) return;
+        if (resolve(activeRoot).toLowerCase() === rootKey) {
+          currentSnapshot = { ...probed, ...getUiMeta() };
+          broadcastUpdate();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        probeInFlightByRoot.delete(rootKey);
+      });
+
+    return true;
   };
 
   const isIgnoredWatchPath = (filename) => {
@@ -288,6 +331,7 @@ export function startDashboardWatchServer({
           config = setActiveRoot(configPath, activeRoot);
           currentSnapshot = buildSnapshot(activeRoot);
           attachWatchers();
+          triggerBackgroundProbeIfNeeded(currentSnapshot, activeRoot);
           broadcastUpdate();
           sendJson(res, 201, { activeRoot, addedPath: resolvedAdded, roots: config.roots });
         } catch (err) {
@@ -325,6 +369,7 @@ export function startDashboardWatchServer({
         }
         config = loadConfig(configPath, activeRoot);
         currentSnapshot = buildSnapshot(activeRoot);
+        triggerBackgroundProbeIfNeeded(currentSnapshot, activeRoot);
         sendJson(res, 200, currentSnapshot);
         return;
       }
@@ -333,6 +378,7 @@ export function startDashboardWatchServer({
         const requestedRoot = reqUrl.searchParams.get('root');
         const probeRoot = requestedRoot ? validateDirectoryPath(requestedRoot) : activeRoot;
         config = loadConfig(configPath, activeRoot);
+        lastProbeTriggerByRoot.set(resolve(probeRoot).toLowerCase(), Date.now());
         const freshPortfolio = await collectPortfolioDataAsync(probeRoot, {
           runHttpProbes: true,
           agents: config.agents,
@@ -350,6 +396,7 @@ export function startDashboardWatchServer({
       if (pathname === '/' && req.method === 'GET') {
         config = loadConfig(configPath, activeRoot);
         currentSnapshot = buildSnapshot(activeRoot);
+        triggerBackgroundProbeIfNeeded(currentSnapshot, activeRoot);
         const html = renderDashboardHtml(currentSnapshot, getUiMeta());
         if (artifactOutDir) {
           try {
@@ -413,20 +460,12 @@ export function startDashboardWatchServer({
       }
 
       if (enableHttpProbes) {
-        collectPortfolioDataAsync(activeRoot, {
-          runHttpProbes: true,
-          agents: config.agents,
-          workspaceLabel: config.workspaceLabel
-        })
-          .then((probed) => {
-            currentSnapshot = { ...probed, ...getUiMeta() };
-            broadcastUpdate();
-          })
-          .catch(() => {});
+        triggerBackgroundProbeIfNeeded(currentSnapshot, activeRoot, { force: true });
       }
 
       const close = () =>
         new Promise((resClose) => {
+          closed = true;
           clearTimeout(debounceTimer);
           for (const client of sseClients) {
             try {

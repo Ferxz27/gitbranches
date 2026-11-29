@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DEFAULT_PROJECTS_ROOT, DEFAULT_PROFILES_PATH, normalizeAgentsConfig } from '../config.mjs';
 import { inspectGitTopology } from '../scanner/git-topology.mjs';
@@ -10,9 +10,29 @@ import {
   selectFreshestWorktreeFile,
   parseMarkdownTasks
 } from '../scanner/projects.mjs';
+import {
+  DEFAULT_PROBE_CACHE_TTL_MS,
+  readProbeCache,
+  writeProbeCache,
+  parseWranglerPagesContract,
+  parseWorkflowPagesSites,
+  resolveDeploymentContract,
+  verifyProjectDeploymentSync,
+  verifyProjectDeploymentAsync,
+  hasStaleWebProbes
+} from './deployment.mjs';
 
-export const DEFAULT_PROBE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const DEPLOYED_WITNESS_STATUS_RE = /^(success|deployed|active|live|verified|published|ok)$/i;
+export {
+  DEFAULT_PROBE_CACHE_TTL_MS,
+  readProbeCache,
+  writeProbeCache,
+  parseWranglerPagesContract,
+  parseWorkflowPagesSites,
+  resolveDeploymentContract,
+  verifyProjectDeploymentSync,
+  verifyProjectDeploymentAsync,
+  hasStaleWebProbes
+};
 
 /**
  * Carga perfiles opcionales desde un archivo local (ignorado por Git) para
@@ -48,358 +68,6 @@ function readGlobalCoordStateSync(rootPath) {
   }
 }
 
-export function readProbeCache(rootPath) {
-  const cachePath = join(resolve(rootPath), 'dist', '.probe-cache.json');
-  if (!existsSync(cachePath)) return {};
-  try {
-    return JSON.parse(readFileSync(cachePath, 'utf8')) || {};
-  } catch {
-    return {};
-  }
-}
-
-export function writeProbeCache(rootPath, nextEntries) {
-  try {
-    const distDir = join(resolve(rootPath), 'dist');
-    mkdirSync(distDir, { recursive: true });
-    const cachePath = join(distDir, '.probe-cache.json');
-    const prev = readProbeCache(rootPath);
-    const merged = { ...prev, ...nextEntries };
-    writeFileSync(cachePath, JSON.stringify(merged, null, 2), 'utf8');
-  } catch {
-    // Cache best-effort
-  }
-}
-
-export function parseWranglerPagesContract(wranglerText) {
-  if (!wranglerText || typeof wranglerText !== 'string') return null;
-  let name = null;
-  let outputDir = null;
-
-  const trimmed = wranglerText.trim();
-  if (trimmed.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (typeof parsed?.name === 'string') name = parsed.name.trim();
-      if (typeof parsed?.pages_build_output_dir === 'string') outputDir = parsed.pages_build_output_dir.trim();
-    } catch {
-      return null;
-    }
-  } else {
-    const nameMatch = wranglerText.match(/^\s*name\s*=\s*["']([^"']+)["']/m);
-    const outMatch = wranglerText.match(/^\s*pages_build_output_dir\s*=\s*["']([^"']+)["']/m);
-    if (nameMatch) name = nameMatch[1].trim();
-    if (outMatch) outputDir = outMatch[1].trim();
-  }
-
-  if (!name || !outputDir) return null;
-  const cleanDir = outputDir.replace(/^\.?\//, '').replace(/\/+$/, '');
-  return {
-    type: 'web',
-    provider: 'Cloudflare Pages',
-    projectName: name,
-    url: `https://${name}.pages.dev`,
-    bundleFile: cleanDir ? `${cleanDir}/index.html` : 'dist/index.html',
-    expectedStatus: 200,
-    witnessFile: '.deployment.json'
-  };
-}
-
-export function resolveDeploymentContract(folder, proyectoJson, carteraEntry = null, extras = {}) {
-  const { wranglerText = '', witnessData = null, profileDeployment = null } = extras || {};
-  const wranglerPages = parseWranglerPagesContract(wranglerText);
-
-  let baseContract =
-    proyectoJson?.deployment ||
-    carteraEntry?.deployment ||
-    profileDeployment ||
-    null;
-
-  // Auto-detección genérica de Cloudflare Pages vía wrangler.toml/json cuando no hay URL pública declarada
-  if (wranglerPages) {
-    if (!baseContract || baseContract.type === 'none' || !baseContract.url) {
-      baseContract = {
-        ...(baseContract && baseContract.type !== 'none' ? baseContract : {}),
-        type: 'web',
-        provider: wranglerPages.provider,
-        url: wranglerPages.url,
-        bundleFile: baseContract?.bundleFile || wranglerPages.bundleFile,
-        expectedStatus: baseContract?.expectedStatus || 200,
-        witnessFile: baseContract?.witnessFile || '.deployment.json'
-      };
-    }
-  }
-
-  // Fallback genérico si existe .deployment.json con URL pública y estado exitoso aunque proyecto.json no tenga contrato
-  if ((!baseContract || baseContract.type === 'none') && witnessData && DEPLOYED_WITNESS_STATUS_RE.test(String(witnessData.status || ''))) {
-    if (witnessData.url) {
-      baseContract = {
-        type: 'web',
-        provider: witnessData.provider || 'Producción',
-        url: witnessData.url,
-        expectedStatus: 200,
-        witnessFile: '.deployment.json'
-      };
-    }
-  }
-
-  return baseContract;
-}
-
-/**
- * Estrategia B: Sonda de Verificación de Despliegue Offline-First
- */
-export function verifyProjectDeploymentSync({
-  projectPath,
-  deploymentContract,
-  rootCommit = null,
-  extraPaths = [],
-  cachedProbe = null
-}) {
-  if (!deploymentContract || deploymentContract.type === 'none') {
-    return {
-      verified: false,
-      type: 'none',
-      stateLabel: 'Sin contrato de despliegue definido en proyecto.json'
-    };
-  }
-
-  const {
-    type,
-    url,
-    witnessFile = '.deployment.json',
-    targetPath,
-    bundleFile,
-    verifyCommit = false
-  } = deploymentContract;
-
-  let witnessData = null;
-  const searchRoots = [
-    { role: 'main', path: projectPath },
-    ...extraPaths.filter((item) => item?.path && resolve(item.path) !== resolve(projectPath))
-  ];
-  for (const rootCand of searchRoots) {
-    const witnessPath = join(rootCand.path, witnessFile);
-    if (existsSync(witnessPath)) {
-      try {
-        witnessData = JSON.parse(readFileSync(witnessPath, 'utf8'));
-        break;
-      } catch {
-        witnessData = null;
-      }
-    }
-  }
-
-  const hasSuccessWitness = Boolean(
-    witnessData && DEPLOYED_WITNESS_STATUS_RE.test(String(witnessData.status || '').trim())
-  );
-
-  const commitMatchesWitness =
-    !verifyCommit ||
-    !rootCommit ||
-    !witnessData?.deployedCommit ||
-    rootCommit.startsWith(witnessData.deployedCommit) ||
-    witnessData.deployedCommit.startsWith(rootCommit.slice(0, 7));
-
-  const hasPostDeployCommits = Boolean(hasSuccessWitness && !commitMatchesWitness);
-
-  const isCachedProbeValid = Boolean(
-    cachedProbe?.verified === true &&
-    (!url || !cachedProbe.url || cachedProbe.url === url) &&
-    (() => {
-      const checkedMs = Date.parse(cachedProbe.checkedAt || '');
-      return !Number.isNaN(checkedMs) && Date.now() - checkedMs <= DEFAULT_PROBE_CACHE_TTL_MS;
-    })()
-  );
-
-  if (type === 'web') {
-    if (isCachedProbeValid) {
-      return {
-        ...cachedProbe,
-        type: 'web',
-        cached: true,
-        hasPostDeployCommits
-      };
-    }
-    if (hasSuccessWitness) {
-      const provider = witnessData.provider || deploymentContract.provider || 'Cloudflare Pages';
-      return {
-        verified: true,
-        type: 'web',
-        method: 'witness_offline',
-        url: url || witnessData.url,
-        hasPostDeployCommits,
-        stateLabel: hasPostDeployCommits
-          ? `Desplegado en Producción (${provider}) · Commit ${witnessData.deployedCommit} (con cambios posteriores locales)`
-          : `Desplegado en Producción (${provider}) · Testigo Local Verificado`,
-        deployedCommit: witnessData.deployedCommit,
-        deployedAt: witnessData.deployedAt
-      };
-    }
-    return {
-      verified: false,
-      type: 'web',
-      url,
-      stateLabel: url
-        ? `Web configurada (${url}) · Sonda HTTP en espera o bajo demanda`
-        : 'Web en desarrollo local (Sin URL pública)'
-    };
-  }
-
-  if (type === 'local_shortcut' || type === 'local_artifact') {
-    let bundleExists = false;
-    let foundBundlePath = null;
-    let foundBundleRole = null;
-
-    if (bundleFile) {
-      for (const rootCand of searchRoots) {
-        const candBundle = resolve(rootCand.path, bundleFile);
-        if (existsSync(candBundle)) {
-          try {
-            if (statSync(candBundle).size > 0) {
-              bundleExists = true;
-              foundBundlePath = candBundle;
-              foundBundleRole = rootCand.role || 'main';
-              break;
-            }
-          } catch {
-            // ignorar
-          }
-        }
-      }
-    }
-
-    const resolvedTarget = targetPath ? resolve(targetPath) : null;
-    const targetExists = resolvedTarget && existsSync(resolvedTarget);
-
-    if (type === 'local_shortcut') {
-      if (targetExists && bundleExists) {
-        return {
-          verified: true,
-          type: 'local_shortcut',
-          method: foundBundleRole && foundBundleRole !== 'main' ? `shortcut_and_bundle_${foundBundleRole}` : 'shortcut_and_bundle',
-          targetPath,
-          bundlePath: foundBundlePath,
-          stateLabel:
-            foundBundleRole && foundBundleRole !== 'main'
-              ? `Entregado en Escritorio y Bundle en ${foundBundleRole} (100%)`
-              : 'Entregado en Escritorio y Bundle Verificado (100%)'
-        };
-      }
-      if (bundleExists && !targetExists) {
-        return {
-          verified: false,
-          type: 'local_shortcut',
-          method: 'bundle_only',
-          bundleFile,
-          bundlePath: foundBundlePath,
-          stateLabel: 'Bundle local compilado · Pendiente de acceso en Escritorio'
-        };
-      }
-    }
-
-    if (type === 'local_artifact' && (bundleExists || targetExists)) {
-      const viaWorktree = foundBundleRole && foundBundleRole !== 'main';
-      return {
-        verified: true,
-        type: 'local_artifact',
-        method: viaWorktree ? 'artifact_worktree' : 'artifact',
-        targetPath: targetPath || bundleFile,
-        bundlePath: foundBundlePath,
-        stateLabel: viaWorktree
-          ? `Artefacto Local Compilado en carril ${foundBundleRole} y Verificado (100%)`
-          : 'Artefacto Local Compilado y Verificado (100%)'
-      };
-    }
-
-    return {
-      verified: false,
-      type,
-      stateLabel: 'Artefacto / Acceso local pendiente de compilar'
-    };
-  }
-
-  if (type === 'service_api') {
-    if (hasSuccessWitness) {
-      return {
-        verified: true,
-        type: 'service_api',
-        method: 'witness',
-        hasPostDeployCommits,
-        stateLabel: 'Servicio API desplegado y verificado'
-      };
-    }
-    return {
-      verified: false,
-      type: 'service_api',
-      stateLabel: 'Servicio API en desarrollo local'
-    };
-  }
-
-  return {
-    verified: false,
-    type: type || 'desconocido',
-    stateLabel: 'Pendiente de despliegue'
-  };
-}
-
-/**
- * Estrategia A: Sonda HTTP bajo demanda con timeout corto (2.5s)
- */
-export async function verifyProjectDeploymentAsync({
-  projectPath,
-  deploymentContract,
-  rootCommit = null,
-  extraPaths = [],
-  cachedProbe = null,
-  timeoutMs = 4000
-}) {
-  const syncResult = verifyProjectDeploymentSync({
-    projectPath,
-    deploymentContract,
-    rootCommit,
-    extraPaths,
-    cachedProbe
-  });
-
-  if (deploymentContract?.type === 'web' && deploymentContract.url) {
-    try {
-      let res = await fetch(deploymentContract.url, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (res.status === 405) {
-        res = await fetch(deploymentContract.url, {
-          method: 'GET',
-          signal: AbortSignal.timeout(timeoutMs)
-        });
-      }
-      const okStatus = deploymentContract.expectedStatus || 200;
-      const checkedAt = new Date().toISOString();
-      if (res.status === okStatus) {
-        return {
-          ...syncResult,
-          verified: true,
-          liveStatus: res.status,
-          method: 'live_http',
-          url: deploymentContract.url,
-          checkedAt,
-          stateLabel: `Desplegado y Operativo en Producción (${deploymentContract.url}) · HTTP ${res.status} OK`
-        };
-      }
-      return {
-        ...syncResult,
-        liveStatus: res.status,
-        checkedAt
-      };
-    } catch {
-      // Fallback determinista al estado offline
-    }
-  }
-
-  return syncResult;
-}
-
 export function buildProjectEvaluation(folder, docs, gitInfo, carteraEntry) {
   const {
     briefText,
@@ -408,6 +76,7 @@ export function buildProjectEvaluation(folder, docs, gitInfo, carteraEntry) {
     asignacionText,
     proyectoJson,
     wranglerText = '',
+    workflowText = '',
     witnessData = null,
     fullPath,
     probeResult,
@@ -425,6 +94,7 @@ export function buildProjectEvaluation(folder, docs, gitInfo, carteraEntry) {
   const profile = localProfile || {};
   const deploymentContract = resolveDeploymentContract(folder, proyectoJson, carteraEntry, {
     wranglerText,
+    workflowText,
     witnessData,
     profileDeployment: profile.deployment || null
   });
@@ -662,6 +332,7 @@ export function collectPortfolioData(rootPath = DEFAULT_PROJECTS_ROOT, options =
     const wranglerText =
       selectFreshestWorktreeFile(wtCandidates, 'wrangler.toml', freshnessIndex).text ||
       selectFreshestWorktreeFile(wtCandidates, 'wrangler.json', freshnessIndex).text;
+    const workflowText = selectFreshestWorktreeFile(wtCandidates, '.github/workflows/deploy.yml', freshnessIndex).text;
     const witnessRaw = selectFreshestWorktreeFile(wtCandidates, '.deployment.json', freshnessIndex).text;
 
     let proyectoJson = null;
@@ -705,6 +376,7 @@ export function collectPortfolioData(rootPath = DEFAULT_PROJECTS_ROOT, options =
         asignacionText,
         proyectoJson,
         wranglerText,
+        workflowText,
         witnessData,
         iconDataUri,
         fullPath,
@@ -750,7 +422,8 @@ export function collectPortfolioData(rootPath = DEFAULT_PROJECTS_ROOT, options =
       : 0;
 
   const activeProjectsCount = projectsData.filter((p) => p.progressPercent >= 25).length;
-  const deployedOrDeliveredCount = projectsData.filter((p) => p.progressPercent >= 80).length;
+  const deployedOrDeliveredCount = projectsData.filter((p) => p.deployCheck?.verified === true).length;
+  const readyForDeployCount = projectsData.filter((p) => !p.deployCheck?.verified && p.progressPercent >= 80).length;
   const attentionProjectsCount = projectsData.filter((p) => p.git.coordHealth?.needsAttention).length;
   const totalBranches = projectsData.reduce((acc, p) => acc + (p.git.branches?.length || 0), 0);
 
@@ -769,6 +442,7 @@ export function collectPortfolioData(rootPath = DEFAULT_PROJECTS_ROOT, options =
       totalProjects: projectsData.length,
       activeProjects: activeProjectsCount,
       deployedOrDelivered: deployedOrDeliveredCount,
+      readyForDeploy: readyForDeployCount,
       waitingProjects: projectsData.length - activeProjectsCount,
       attentionProjects: attentionProjectsCount,
       averageProgress: avgProgress,
@@ -811,6 +485,7 @@ export async function collectPortfolioDataAsync(rootPath = DEFAULT_PROJECTS_ROOT
     const wranglerText =
       selectFreshestWorktreeFile(wtCandidates, 'wrangler.toml', freshnessIndex).text ||
       selectFreshestWorktreeFile(wtCandidates, 'wrangler.json', freshnessIndex).text;
+    const workflowText = selectFreshestWorktreeFile(wtCandidates, '.github/workflows/deploy.yml', freshnessIndex).text;
     const witnessRaw = selectFreshestWorktreeFile(wtCandidates, '.deployment.json', freshnessIndex).text;
     let proyectoJson = null;
     if (proyectoRaw) {
@@ -833,6 +508,7 @@ export async function collectPortfolioDataAsync(rootPath = DEFAULT_PROJECTS_ROOT
     );
     const deploymentContract = resolveDeploymentContract(folder, proyectoJson, carteraEntry, {
       wranglerText,
+      workflowText,
       witnessData,
       profileDeployment: localProfilesMap[folder]?.deployment || null
     });

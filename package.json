@@ -31,7 +31,7 @@
     "probe": "node src/index.mjs --probe",
     "shortcut": "node scripts/create-desktop-shortcut.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check src/index.mjs src/config.mjs src/scanner/git-topology.mjs src/scanner/projects.mjs src/progress/evaluator.mjs src/ui/styles.mjs src/ui/client-script.mjs src/ui/render-html.mjs src/server/index.mjs scripts/create-desktop-shortcut.mjs"
+    "check": "node --check src/index.mjs src/config.mjs src/scanner/git-topology.mjs src/scanner/projects.mjs src/progress/deployment.mjs src/progress/evaluator.mjs src/ui/styles.mjs src/ui/client-script.mjs src/ui/render-html.mjs src/server/index.mjs scripts/create-desktop-shortcut.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
