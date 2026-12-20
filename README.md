@@ -1,17 +1,30 @@
-# GitBranches Dashboard
+# GitBranches — All-in-One Git Worktrees Dashboard & MCP Apps
 
-Dashboard local independiente para visualizar la topología real de ramas Git de **cualquier carpeta de proyectos o repositorio único**, con **vista dual (Grafo DAG interactivo + Carriles configurables para cualquier agente IA)**, detección de worktrees, actualización en vivo por SSE y seguimiento opcional de avance.
+Suite local descargable y configurable para visualizar y coordinar cualquier carpeta de proyectos o repositorio Git único. Consolida en un solo repositorio:
 
-Construido con **Node.js ESM nativo y cero dependencias externas**.
+1. **Dashboard Web Local (`src/`, cero dependencias):** grafo DAG interactivo, diagrama gráfico SVG de carriles/worktrees por agente, actualización en vivo por SSE, sondas de despliegue y acceso directo multiplataforma en el Escritorio.
+2. **MCP App · Portfolio & Worktrees (`open_portfolio`):** lleva la misma representación visual gráfica SVG de worktrees/carriles y el grafo DAG interactivo directamente dentro de tu editor/agente MCP (Antigravity, Claude, Cursor, Codex), junto con inspector de archivos locales y compuerta de revisión pre-merge.
+3. **MCP App · Morning Rundown (`open_morning_rundown` + `save_rundown_snapshot`):** resumen diario híbrido que combina la salud en vivo de tus repositorios/worktrees con snapshots diarios estructurados (bloqueos, agenda, correos urgentes, PRs/issues de GitHub y Notion) con diff día a día.
 
-## Características principales
+## Arquitectura Todo-en-Uno
 
-- **Compatible con cualquier agente IA (o Git estándar):** configura 1, 2 o N agentes en `gitbranches.config.json` (Claude Code, Cursor, Codex, Antigravity, GitHub Copilot, Windsurf, Aider o ramas estándar `feat/*` y `fix/*`) con prefijos de rama, colores, worktrees y trailers de commit propios.
-- **Analiza cualquier carpeta o repositorio único:** apunta a una carpeta padre con múltiples proyectos o directamente a un solo repositorio Git. Detecta automáticamente stack (`Node.js`, `React`, `Next.js`, `Astro`, `Python`, `Rust`, `Go`, `.NET`, `Java`, `Docker`), descripción desde `README.md` / `package.json`, ramas, commits y worktrees.
-- **Grafo real de commits (DAG):** carriles por rama, curvas de fork y merge, badges de ramas/worktrees e inspector interactivo por clic o teclado (`Enter` / `Espacio`).
-- **Vista esquemática por carriles:** diagrama adaptable a tus agentes configurados junto a la rama raíz (`main`/`master`) con estado `ahead`, `behind` y cambios locales sin commit.
-- **Soporte multi-carpeta y actualización en vivo (SSE):** cambia entre workspaces desde CLI (`--root`) o desde el diálogo modal nativo (`+ Carpetas`).
-- **Sondas de despliegue bajo demanda:** arranca en modo rápido offline y verifica despliegues web (`.deployment.json`, `proyecto.json` o `wrangler.toml`) con el botón **Sondear Web** o `--probe`.
+```text
+gitbranches/
+├── src/                      # Core 100% Node.js ESM nativo (cero dependencias externas)
+│   ├── config.mjs            # Config multi-raíz, agentes dinámicos, presets, rundown y reviewGate
+│   ├── scanner/              # Escáner de proyectos, worktrees, ramas y constructor DAG
+│   ├── progress/             # Evaluación de avance y sondas de despliegue web
+│   ├── server/               # Servidor HTTP local (127.0.0.1) + SSE
+│   └── ui/
+│       └── svg-graph.mjs     # Motor SVG compartido (Worktrees/Carriles + DAG interactivo)
+├── mcp/                      # Sub-paquete MCP App unificado (reutiliza src/ y svg-graph.mjs)
+│   ├── server/               # Servidor MCP único con 2 entrypoints + Morning Rundown store
+│   ├── ui/                   # UIs ligeras HTML/SVG (sin React/Vite, empaquetadas con esbuild)
+│   └── tests/                # Pruebas end-to-end sobre InMemoryTransport
+└── scripts/
+    ├── create-desktop-shortcut.mjs  # Acceso directo Windows / macOS / Linux
+    └── setup-mcp.mjs                # Instalador MCP para Antigravity, Claude, Cursor y Codex
+```
 
 ## Requisitos
 
@@ -20,11 +33,13 @@ Construido con **Node.js ESM nativo y cero dependencias externas**.
 
 ## Configuración automática con tu agente IA (Recomendado)
 
-Puedes pedirle directamente a tu agente de programación favorito (**Claude Code, Cursor, Codex, Antigravity, Copilot, Windsurf, Aider**, etc.) que instale, configure y cree el acceso directo en tu Escritorio leyendo [AGENTS.md](./AGENTS.md). Solo copia y pega esta indicación:
+Copia y pega esta indicación a tu agente (**Antigravity, Claude Code, Cursor, Codex, Copilot, Windsurf, Aider**, etc.):
 
-> Clona `https://github.com/Ferxz27/gitbranches.git` (o usa esta carpeta), lee `AGENTS.md` y sigue el playbook de configuración: pregúntame qué carpeta(s) de proyectos o repositorio quiero analizar y qué agente(s) IA o prefijos de rama uso, crea mi `gitbranches.config.json` local, verifica con `npm run check` y `npm test`, anexa el acceso directo a mi Escritorio ejecutando `npm run shortcut` y ábrelo en el navegador.
+> Clona `https://github.com/Ferxz27/gitbranches.git` (o usa esta carpeta), lee `AGENTS.md` y sigue el playbook de configuración: pregúntame qué carpeta(s) de proyectos o repositorio quiero analizar, qué preset o agentes IA uso y si quiero conectar el servidor MCP unificado (Portfolio + Morning Rundown). Crea mi `gitbranches.config.json` local, ejecuta `npm run setup:mcp`, verifica con `npm run verify:all`, crea el acceso directo en mi Escritorio con `npm run shortcut` y ábrelo si lo pido.
 
 ## Instalación y uso manual
+
+### 1. Dashboard Web Local (cero dependencias)
 
 ```bash
 git clone https://github.com/Ferxz27/gitbranches.git
@@ -32,112 +47,92 @@ cd gitbranches
 npm run open
 ```
 
-El servidor abrirá `http://127.0.0.1:4320` en tu navegador predeterminado (Windows, macOS y Linux).
-
-Si aún no creaste `gitbranches.config.json`, arrancará usando la carpeta actual y podrás añadir tus directorios de proyectos con el botón **+ Carpetas**.
-
-### Crear acceso directo en el Escritorio (Windows, macOS y Linux)
+Opcionalmente, crea el acceso directo en el Escritorio (Windows `.lnk`, macOS `.command`, Linux `.desktop`):
 
 ```bash
 npm run shortcut
 ```
 
-- **Windows:** crea `GitBranches.lnk` en el Escritorio apuntando a `Iniciar-GitBranches.cmd` con el ícono `assets/git-branches.ico`.
-- **macOS:** crea `GitBranches.command` ejecutable en `~/Desktop`.
-- **Linux:** crea `gitbranches.desktop` ejecutable en `~/Desktop` (o `$XDG_DESKTOP_DIR`).
-
-Puedes personalizar título y puerto:
+### 2. Servidor MCP App Unificado (Portfolio SVG/DAG + Morning Rundown)
 
 ```bash
-node scripts/create-desktop-shortcut.mjs --title "GitBranches" --port 4320
+# Antigravity (instala dependencias en mcp/, empaqueta las UIs y crea el plugin en ~/.gemini/config/plugins/gitbranches/)
+npm run setup:mcp -- --client antigravity --preset default --root /ruta/a/tus/proyectos
+
+# Claude Code / Claude Desktop (imprime bloque mcpServers JSON)
+npm run setup:mcp -- --client claude --preset claude --root /ruta/a/tus/proyectos
+
+# Cursor (imprime .cursor/mcp.json)
+npm run setup:mcp -- --client cursor --preset cursor --root /ruta/a/tus/proyectos
+
+# Codex (imprime bloque TOML para ~/.codex/config.toml)
+npm run setup:mcp -- --client codex --preset ecc --root /ruta/a/tus/proyectos
 ```
 
-### Comandos disponibles
+### Presets de flujo incluidos (`workflowPreset`)
 
-| Comando | Descripción |
-| --- | --- |
-| `npm start` | Inicia el servidor local en `http://127.0.0.1:4320` con SSE |
-| `npm run open` | Inicia el servidor local y abre el navegador automáticamente |
-| `npm run shortcut` | Crea el acceso directo en el Escritorio (Windows / macOS / Linux) |
-| `npm run build` | Genera artefactos estáticos en `dist/dashboard-cartera.html` y `dist/dashboard-cartera.json` |
-| `npm run probe` | Genera el dashboard ejecutando sondas HTTP de despliegue |
-| `npm run check` | Verifica la sintaxis ESM de todos los módulos y scripts |
-| `npm test` | Ejecuta la batería completa de pruebas (`node --test`) |
+| Preset | Agentes / carriles incluidos | Revisores pre-merge |
+| --- | --- | --- |
+| `default` | `feat/*`, `fix/*` | `coderabbit`, `qodo`, `local-diff` |
+| `claude` | `claude/*`, `feat/*` | `coderabbit`, `local-diff` |
+| `cursor` | `cursor/*`, `feat/*` | `coderabbit`, `local-diff` |
+| `ecc` | `codex/*`, `antigravity/*` | `qodo`, `coderabbit`, `thermos` |
+| `multi-agent` | `claude/*`, `cursor/*`, `codex/*`, `antigravity/*` | `coderabbit`, `qodo`, `local-diff` |
 
-### Opciones de CLI
+## Herramientas MCP expuestas
 
-```bash
-# Escanear una carpeta específica o un repositorio Git único en otro puerto
-node src/index.mjs --serve --root /ruta/a/tus/proyectos --port 4325 --open
+| Herramienta | Tipo | Descripción |
+| --- | --- | --- |
+| `open_portfolio` | Entrypoint UI (`aux_pane` + `global`) | Abre **GitBranches Portfolio**: tarjetas con diagrama SVG de worktrees/carriles, grafo DAG interactivo, selector de workspace, inspector de archivos locales y compuerta pre-merge |
+| `open_morning_rundown` | Entrypoint UI (`aux_pane` + `global`) | Abre **Morning Rundown**: salud en vivo de worktrees/repos + snapshot diario de bloqueos, agenda, correos, GitHub y Notion con diff día a día |
+| `save_rundown_snapshot` | Tool | Persiste el snapshot diario validado (`YYYY-MM-DD.json`) y actualiza el dashboard |
+| `portfolio_refresh` / `portfolio_project_detail` / `portfolio_preflight` / `portfolio_review_gate` / `rundown_refresh` | App tools (0 tokens) | Interacción en vivo desde las MCP Apps sin consumir tokens del modelo |
 
-# Generar reporte HTML/JSON estático de una carpeta concreta
-node src/index.mjs --root /ruta/a/tus/proyectos
-```
+## Configuración (`gitbranches.config.json`)
 
-## Configurar tus agentes y carpetas (`gitbranches.config.json`)
-
-Copia [gitbranches.config.example.json](./gitbranches.config.example.json) como `gitbranches.config.json` (ignorado por Git). Puedes declarar cualquier cantidad de agentes (o usar presets por nombre: `"claude"`, `"cursor"`, `"codex"`, `"antigravity"`, `"copilot"`, `"windsurf"`, `"aider"`, `"feature"`, `"fix"`):
+Copia [gitbranches.config.example.json](./gitbranches.config.example.json) como `gitbranches.config.json` (ignorado por Git):
 
 ```json
 {
   "defaultPort": 4320,
   "enableHttpProbesByDefault": false,
   "workspaceLabel": "",
+  "workflowPreset": "default",
   "activeRoot": "/ruta/a/tus/proyectos",
-  "agents": [
-    "claude",
-    "cursor",
-    {
-      "id": "mi-agente",
-      "label": "Mi Agente",
-      "color": "#2dd4bf",
-      "branchPrefixes": ["bot/", "mi-agente/"],
-      "worktreePatterns": [".worktrees/mi-agente"],
-      "commitTrailers": ["Mi Agente"]
-    }
-  ],
+  "agents": ["claude", "cursor"],
   "roots": [
-    {
-      "id": "mis-proyectos",
-      "label": "Mis Proyectos",
-      "path": "/ruta/a/tus/proyectos"
-    }
-  ]
-}
-```
-
-### Perfiles locales opcionales (`gitbranches.profiles.local.json`)
-
-Si deseas definir orden personalizado o descripciones propias por carpeta sin tocar el código ni el repositorio de cada proyecto, crea `gitbranches.profiles.local.json` (también ignorado por Git):
-
-```json
-{
-  "priorityOrder": ["Proyecto-A", "Proyecto-B"],
-  "profiles": {
-    "Proyecto-A": {
-      "displayName": "Proyecto A — Web App",
-      "category": "Aplicación Web",
-      "finalObjective": "Descripción breve del proyecto."
-    }
+    { "id": "mis-proyectos", "label": "Mis Proyectos", "path": "/ruta/a/tus/proyectos" }
+  ],
+  "rundown": {
+    "dataDir": ".gitbranches/rundown",
+    "timezone": "UTC",
+    "sources": ["github", "notion", "gmail", "calendar"]
+  },
+  "reviewGate": {
+    "enabled": true,
+    "tools": ["coderabbit", "qodo", "local-diff"]
   }
 }
 ```
 
-## Archivos opcionales dentro de cada proyecto
+## Comandos disponibles
 
-GitBranches analiza **cualquier repositorio Git estándar** sin configuración adicional (usando `README.md`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `*.csproj`, etc.). Si además un proyecto contiene estos archivos opcionales, enriquece el seguimiento automáticamente:
+| Comando | Descripción |
+| --- | --- |
+| `npm start` / `npm run open` | Inicia el dashboard web local (`http://127.0.0.1:4320`) con SSE |
+| `npm run shortcut` | Crea el acceso directo en el Escritorio (Windows / macOS / Linux) |
+| `npm run setup:mcp` | Instala, empaqueta y configura el servidor MCP unificado |
+| `npm run build` / `npm run probe` | Genera artefactos estáticos en `dist/` (offline o con sondas HTTP) |
+| `npm run check` / `npm test` | Verifica sintaxis y pruebas del core cero dependencias |
+| `npm run mcp:build` / `npm run mcp:test` | Empaqueta y prueba el servidor MCP y las MCP Apps |
+| `npm run verify:all` | Ejecuta la verificación completa del repositorio (core + MCP) |
 
-- `docs/BRIEF.md` — extrae el resumen de la sección `## Objetivo`.
-- `docs/PLAN.md` — lee tablas Markdown (`ID | Tarea | Ejecutor | Estado`) para calcular avance (`0–90%`).
-- `proyecto.json` — nombre visible, categoría, puerto (`devPort`) y contrato de despliegue (`deployment`).
-- `.deployment.json` o `wrangler.toml` — confirman despliegues verificados para completar la etapa final (`100%`).
+## Seguridad y privacidad
 
-## Seguridad y arquitectura local
-
-- El servidor HTTP escucha exclusivamente en `127.0.0.1`.
-- Todos los comandos `git` se invocan mediante `execFileSync('git', args)` con arreglos de argumentos (sin interpolación de shell).
-- Los endpoints mutables (`/api/roots`, `/api/probe`) validan las cabeceras `Host` y `Origin` locales para mitigar CSRF y DNS rebinding.
-- Los colores configurables en `agents` se validan como hex estricto y todo texto dinámico embebido en HTML/SVG se escapa para prevenir XSS.
+- El servidor web escucha exclusivamente en `127.0.0.1` y valida `Host`/`Origin` en endpoints mutables.
+- El servidor MCP opera en modo **estrictamente solo lectura** sobre Git (`GIT_OPTIONAL_LOCKS=0`, `execFileSync` con arreglos de argumentos, sin merges ni pushes automáticos).
+- Las fechas de Morning Rundown se validan con `^\d{4}-\d{2}-\d{2}$` para impedir path traversal.
+- Todo texto dinámico en HTML/SVG se escapa para prevenir XSS; `gitbranches.config.json` y `gitbranches.profiles.local.json` están en `.gitignore` para no exponer rutas locales.
 
 ## Licencia
 

@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, basename, join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PROJECTS_ROOT = resolve(process.cwd());
+export const DEFAULT_RUNDOWN_DIR = join(homedir(), '.gitbranches', 'rundown');
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_CONFIG_PATH = resolve(MODULE_DIR, '..', 'gitbranches.config.json');
@@ -98,6 +100,96 @@ export const AGENT_PRESETS = {
 
 export const DEFAULT_AGENTS = [AGENT_PRESETS.feature, AGENT_PRESETS.fix];
 
+export const WORKFLOW_PRESETS = {
+  default: {
+    id: 'default',
+    label: 'Standard Git',
+    workspaceLabel: '',
+    agents: ['feature', 'fix'],
+    reviewTools: ['coderabbit', 'qodo', 'local-diff'],
+    rundownSources: ['github', 'notion', 'gmail', 'calendar']
+  },
+  ecc: {
+    id: 'ecc',
+    label: 'ECC v2.2.3 (Codex + Antigravity)',
+    workspaceLabel: 'ECC v2.2.3',
+    agents: ['codex', 'antigravity'],
+    reviewTools: ['qodo', 'coderabbit', 'thermos'],
+    rundownSources: ['github', 'notion', 'gmail', 'calendar']
+  },
+  claude: {
+    id: 'claude',
+    label: 'Claude Code',
+    workspaceLabel: '',
+    agents: ['claude', 'feature'],
+    reviewTools: ['coderabbit', 'local-diff'],
+    rundownSources: ['github', 'notion', 'gmail', 'calendar']
+  },
+  cursor: {
+    id: 'cursor',
+    label: 'Cursor',
+    workspaceLabel: '',
+    agents: ['cursor', 'feature'],
+    reviewTools: ['coderabbit', 'local-diff'],
+    rundownSources: ['github', 'notion', 'gmail', 'calendar']
+  },
+  'multi-agent': {
+    id: 'multi-agent',
+    label: 'Multi-Agent AI',
+    workspaceLabel: '',
+    agents: ['claude', 'cursor', 'codex', 'antigravity'],
+    reviewTools: ['coderabbit', 'qodo', 'local-diff'],
+    rundownSources: ['github', 'notion', 'gmail', 'calendar']
+  }
+};
+
+export function resolveWorkflowPreset(rawPreset) {
+  const key = String(rawPreset || 'default').trim().toLowerCase();
+  return WORKFLOW_PRESETS[key] || WORKFLOW_PRESETS.default;
+}
+
+function getSystemTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+export function isValidTimezone(tz) {
+  if (typeof tz !== 'string' || !tz.trim()) return false;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz.trim() }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeRundownConfig(rawRundown, configBaseDir = null, preset = WORKFLOW_PRESETS.default) {
+  const raw = rawRundown && typeof rawRundown === 'object' ? rawRundown : {};
+  let dataDir = DEFAULT_RUNDOWN_DIR;
+  if (typeof raw.dataDir === 'string' && raw.dataDir.trim()) {
+    const trimmed = raw.dataDir.trim();
+    dataDir = configBaseDir ? resolve(configBaseDir, trimmed) : resolve(trimmed);
+  }
+  const timezone = isValidTimezone(raw.timezone) ? raw.timezone.trim() : getSystemTimezone();
+  const sources = Array.isArray(raw.sources)
+    ? raw.sources.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+    : [...preset.rundownSources];
+
+  return { dataDir, timezone, sources };
+}
+
+export function normalizeReviewGateConfig(rawReviewGate, preset = WORKFLOW_PRESETS.default) {
+  const raw = rawReviewGate && typeof rawReviewGate === 'object' ? rawReviewGate : {};
+  const enabled = raw.enabled === undefined ? true : Boolean(raw.enabled);
+  const tools = Array.isArray(raw.tools) && raw.tools.length > 0
+    ? raw.tools.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+    : [...preset.reviewTools];
+  return { enabled, tools };
+}
+
 export function normalizePathKey(targetPath) {
   return resolve(String(targetPath || '')).toLowerCase();
 }
@@ -188,21 +280,25 @@ export function normalizeAgentsConfig(rawAgents) {
   return normalized;
 }
 
-export function createDefaultConfig(initialRoot = DEFAULT_PROJECTS_ROOT) {
+export function createDefaultConfig(initialRoot = DEFAULT_PROJECTS_ROOT, presetId = 'default') {
   const resolvedRoot = resolve(initialRoot);
+  const preset = resolveWorkflowPreset(presetId);
   return {
     defaultPort: 4320,
     enableHttpProbesByDefault: false,
-    workspaceLabel: '',
+    workspaceLabel: preset.workspaceLabel,
+    workflowPreset: preset.id,
     activeRoot: resolvedRoot,
-    agents: normalizeAgentsConfig(undefined),
+    agents: normalizeAgentsConfig(preset.agents),
     roots: [
       {
         id: slugifyRootId(basename(resolvedRoot)),
         label: basename(resolvedRoot) || 'Proyectos',
         path: resolvedRoot
       }
-    ]
+    ],
+    rundown: normalizeRundownConfig(null, null, preset),
+    reviewGate: normalizeReviewGateConfig(null, preset)
   };
 }
 
@@ -228,7 +324,9 @@ export function loadConfig(configPath = DEFAULT_CONFIG_PATH, fallbackRoot = DEFA
   }
   try {
     const raw = JSON.parse(readFileSync(resolvedCfg, 'utf8'));
-    const defaults = createDefaultConfig(fallbackRoot);
+    const preset = resolveWorkflowPreset(raw?.workflowPreset);
+    const defaults = createDefaultConfig(fallbackRoot, preset.id);
+    const configDir = dirname(resolvedCfg);
     const roots = Array.isArray(raw?.roots) && raw.roots.length > 0
       ? raw.roots
           .filter((r) => r && typeof r.path === 'string' && r.path.trim())
@@ -245,15 +343,20 @@ export function loadConfig(configPath = DEFAULT_CONFIG_PATH, fallbackRoot = DEFA
 
     const workspaceLabel = typeof raw?.workspaceLabel === 'string'
       ? raw.workspaceLabel.trim().slice(0, 40)
-      : '';
+      : preset.workspaceLabel;
+
+    const rawAgents = raw?.agents === undefined ? preset.agents : raw.agents;
 
     return {
       defaultPort: Number.isInteger(raw?.defaultPort) && raw.defaultPort > 0 ? raw.defaultPort : defaults.defaultPort,
       enableHttpProbesByDefault: Boolean(raw?.enableHttpProbesByDefault),
       workspaceLabel,
+      workflowPreset: preset.id,
       activeRoot,
-      agents: normalizeAgentsConfig(raw?.agents),
-      roots
+      agents: normalizeAgentsConfig(rawAgents),
+      roots,
+      rundown: normalizeRundownConfig(raw?.rundown, configDir, preset),
+      reviewGate: normalizeReviewGateConfig(raw?.reviewGate, preset)
     };
   } catch {
     return createDefaultConfig(fallbackRoot);

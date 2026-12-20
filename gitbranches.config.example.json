@@ -2,6 +2,7 @@
   "defaultPort": 4320,
   "enableHttpProbesByDefault": false,
   "workspaceLabel": "",
+  "workflowPreset": "default",
   "activeRoot": "./",
   "agents": [
     {
@@ -27,5 +28,14 @@
       "label": "Mis Proyectos",
       "path": "./"
     }
-  ]
+  ],
+  "rundown": {
+    "dataDir": ".gitbranches/rundown",
+    "timezone": "UTC",
+    "sources": ["github", "notion", "gmail", "calendar"]
+  },
+  "reviewGate": {
+    "enabled": true,
+    "tools": ["coderabbit", "qodo", "local-diff"]
+  }
 }

@@ -901,12 +901,36 @@ export const DASHBOARD_STYLES = `
       font-size: 0.78rem;
     }
 
+    .dag-empty {
+      padding: 1.25rem;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      text-align: center;
+    }
+
     .dag-inspector-top {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
+    }
+
+    .dag-inspector-badges {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+
+    .dag-inspector-hash {
+      color: #fff;
+      font-weight: 800;
+    }
+
+    .dag-inspector-lane {
+      color: var(--text-dim);
+      font-size: 0.74rem;
     }
 
     .dag-inspector-msg {

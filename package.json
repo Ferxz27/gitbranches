@@ -1,7 +1,7 @@
 {
   "name": "gitbranches-dashboard",
-  "version": "1.0.0",
-  "description": "Dashboard local independiente para visualizar repositorios Git, carriles configurables por agente/rama, grafo DAG interactivo de commits y avance de proyectos.",
+  "version": "2.0.0",
+  "description": "Suite todo-en-uno local para repositorios Git: Dashboard web (cero dependencias) + servidor MCP App unificado (Worktrees SVG, Grafo DAG interactivo, Compuerta Pre-Merge y Morning Rundown).",
   "type": "module",
   "main": "src/index.mjs",
   "license": "MIT",
@@ -30,8 +30,12 @@
     "build": "node src/index.mjs",
     "probe": "node src/index.mjs --probe",
     "shortcut": "node scripts/create-desktop-shortcut.mjs",
+    "setup:mcp": "node scripts/setup-mcp.mjs",
+    "mcp:build": "npm --prefix mcp run build:ui",
+    "mcp:test": "npm --prefix mcp run verify",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check src/index.mjs src/config.mjs src/scanner/git-topology.mjs src/scanner/projects.mjs src/progress/deployment.mjs src/progress/evaluator.mjs src/ui/styles.mjs src/ui/client-script.mjs src/ui/render-html.mjs src/server/index.mjs scripts/create-desktop-shortcut.mjs"
+    "check": "node --check src/index.mjs src/config.mjs src/scanner/git-topology.mjs src/scanner/projects.mjs src/progress/deployment.mjs src/progress/evaluator.mjs src/ui/styles.mjs src/ui/svg-graph.mjs src/ui/client-script.mjs src/ui/render-html.mjs src/server/index.mjs scripts/create-desktop-shortcut.mjs scripts/setup-mcp.mjs",
+    "verify:all": "npm run check && npm test && npm run mcp:test"
   },
   "engines": {
     "node": ">=20.0.0"

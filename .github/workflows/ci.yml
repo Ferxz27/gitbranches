@@ -19,7 +19,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-      - name: Check ESM syntax
+      - name: Check core ESM syntax (zero dependencies)
         run: npm run check
-      - name: Run test suite
+      - name: Run core test suite
         run: npm test
+      - name: Install MCP sub-package dependencies
+        working-directory: mcp
+        run: npm ci
+      - name: Verify MCP server, UI bundles, and tests
+        working-directory: mcp
+        run: npm run verify

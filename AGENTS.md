@@ -1,60 +1,57 @@
-# GitBranches Dashboard — Guía para Agentes IA y Contribuidores
+# GitBranches — Guía Todo-en-Uno para Agentes IA y Contribuidores
 
-Aplicación local independiente en Node.js ESM nativo (cero dependencias externas) para visualizar cualquier carpeta de proyectos o repositorio Git con **Grafo DAG interactivo**, **carriles configurables para cualquier agente IA o convención de ramas**, worktrees y seguimiento de avance.
+Suite local descargable y configurable para visualizar y supervisar repositorios Git con **Dashboard Web independiente (cero dependencias)** + **Servidor MCP App unificado** (`mcp/`) que expone:
+
+1. **GitBranches Portfolio & Worktrees** (`open_portfolio`): diagrama gráfico SVG de carriles/worktrees, grafo DAG interactivo de commits, inspector de archivos locales con `file://` URI y compuerta de revisión pre-merge configurable.
+2. **Morning Rundown** (`open_morning_rundown` + `save_rundown_snapshot`): resumen diario híbrido que combina salud en vivo de los repositorios/worktrees con snapshots estructurados de GitHub, Notion, Gmail y Calendar.
 
 ---
 
 ## Playbook de configuración automática para el agente del usuario
 
-Si un usuario te pide **instalar, configurar o añadir GitBranches a su Escritorio** (desde Claude Code, Codex, Cursor, Antigravity, GitHub Copilot, Windsurf, Aider o cualquier otro agente), sigue esta secuencia:
+Si un usuario te pide **instalar, configurar GitBranches, conectar los MCP Apps o añadir el acceso directo a su Escritorio** (desde Antigravity, Claude Code, Cursor, Codex, GitHub Copilot, Windsurf, Aider u otro agente), sigue esta secuencia:
 
 1. **Verificar requisitos del entorno:**
    - Comprobar `node -v` (`>= 20.0.0`) y `git --version`.
-   - Detectar el sistema operativo (`win32`, `darwin` o `linux`).
+   - Detectar el sistema operativo (`win32`, `darwin` o `linux`) y el cliente MCP que usa el usuario.
 2. **Recopilar preferencias mínimas del usuario (sin inventar rutas):**
-   - **Carpeta(s) a monitorear (`roots` / `activeRoot`):** puede ser una carpeta padre con múltiples repositorios o la ruta directa de un único repositorio Git.
-   - **Agentes o carriles de ramas (`agents`):** preguntar qué agente(s) IA o prefijos de rama utiliza (por ejemplo `claude/`, `cursor/`, `codex/`, `antigravity/`, `copilot/`, `windsurf/`, `aider/`, o ramas Git estándar `feat/` y `fix/`). También se puede dejar `agents: []` si solo desea ver `main` + grafo DAG.
-   - **Puerto local y título opcional:** por defecto `4320` y `workspaceLabel: ""`.
-3. **Generar la configuración local (`gitbranches.config.json`):**
-   - Crear o actualizar `gitbranches.config.json` en la raíz de este repositorio (ya está en `.gitignore`; **nunca** commitearlo ni subir rutas privadas a Git).
+   - **Carpeta(s) a monitorear (`roots` / `activeRoot`):** carpeta padre con múltiples repositorios o ruta directa de un único repositorio Git.
+   - **Preset o agentes (`workflowPreset` / `agents`):** preguntar si desea usar un preset (`"default"`, `"claude"`, `"cursor"`, `"ecc"`, `"multi-agent"`) o agentes/prefijos personalizados (`claude/`, `cursor/`, `codex/`, `antigravity/`, `copilot/`, `windsurf/`, `aider/`, `feat/`, `fix/`).
+   - **Morning Rundown opcional:** zona horaria IANA (por ejemplo `America/Mexico_City`, `Europe/Madrid`, `UTC`) y carpeta de snapshots (`rundown.dataDir`, por defecto `~/.gitbranches/rundown`).
+   - **Puerto local y etiqueta opcional:** por defecto `4320` y `workspaceLabel: ""`.
+3. **Generar `gitbranches.config.json` local:**
+   - Crear o actualizar `gitbranches.config.json` en la raíz del repositorio (ignorado por Git; **nunca** commitearlo ni subir rutas privadas).
    - Validar que todas las rutas en `roots` existan realmente en el equipo del usuario.
-   - Formato de cada entrada en `agents` (o usar directamente el nombre de un preset como `"claude"`, `"cursor"`, `"codex"`, `"antigravity"`, `"copilot"`, `"windsurf"`, `"aider"`, `"feature"`, `"fix"`):
-     ```json
-     {
-       "id": "claude",
-       "label": "Claude Code",
-       "color": "#fb923c",
-       "branchPrefixes": ["claude/"],
-       "worktreePatterns": [".claude/worktrees", ".worktrees/claude"],
-       "commitTrailers": ["Claude", "Claude Code"]
-     }
-     ```
-4. **Verificar funcionamiento real:**
-   - Ejecutar `npm run check` y `npm test` (todos los tests son auto-contenidos y deben pasar).
-   - Ejecutar `npm run build` para comprobar que los proyectos de la carpeta elegida por el usuario se analizan y representan correctamente.
-5. **Anexar acceso directo al Escritorio del usuario:**
+4. **Instalar y conectar el servidor MCP unificado (opcional pero recomendado):**
+   - Ejecutar `npm run setup:mcp` (acepta `--client antigravity|claude|cursor|codex|print`, `--preset <id>`, `--root <ruta>`, `--data-dir <ruta>`):
+     - **Antigravity:** instala dependencias en `mcp/`, empaqueta las MCP Apps HTML/SVG en `mcp/dist/` y crea el plugin listo para usar en `~/.gemini/config/plugins/gitbranches/` con los dos entrypoints (`GitBranches Portfolio` y `Morning Rundown`).
+     - **Claude / Cursor / Codex:** instala, empaqueta y muestra la configuración exacta `mcpServers` (JSON o TOML) lista para pegar.
+5. **Verificar funcionamiento real:**
+   - Ejecutar `npm run verify:all` (comprueba sintaxis ESM del core, tests del core, build de las MCP Apps y tests del servidor MCP sobre `InMemoryTransport`).
+   - Ejecutar `npm run build` para validar el escaneo del workspace del usuario.
+6. **Anexar acceso directo del Dashboard Web al Escritorio:**
    - Ejecutar `npm run shortcut` (o `node scripts/create-desktop-shortcut.mjs --title "GitBranches" --port 4320`).
-   - Esto crea automáticamente:
-     - **Windows:** `GitBranches.lnk` en el Escritorio apuntando a `Iniciar-GitBranches.cmd` con el ícono `assets/git-branches.ico`.
-     - **macOS:** `GitBranches.command` ejecutable en `~/Desktop`.
-     - **Linux:** `gitbranches.desktop` ejecutable en `~/Desktop` (o `$XDG_DESKTOP_DIR`).
-   - Confirmar al usuario la ruta del acceso directo creado y abrir el dashboard con `npm run open` si el usuario lo desea.
+   - Confirmar al usuario la ruta del acceso directo creado y abrir con `npm run open` si lo desea.
 
 ---
 
 ## Reglas de desarrollo del repositorio
-1. **Cero dependencias externas:** mantener módulos estándar de Node.js (`node:http`, `node:fs`, `node:child_process`, `node:test`).
-2. **Agnóstico de agentes y repositorios:** nunca hardcodear agentes concretos, rutas personales ni nombres de proyectos privados en `src/` o `tests/`. Toda personalización local vive en `gitbranches.config.json` o `gitbranches.profiles.local.json` (ambos en `.gitignore`).
-3. **Pruebas auto-contenidas:** todas las pruebas en `tests/*.test.mjs` deben usar directorios temporales (`os.tmpdir()`) y servidores locales efímeros para pasar en cualquier equipo y en CI.
-4. **Seguridad:**
-   - Usar siempre `execFileSync` / `execFile` o `spawn` con arreglo de argumentos (nunca interpolación de shell).
+
+1. **Núcleo cero dependencias (`src/`):** mantener únicamente módulos estándar de Node.js (`node:http`, `node:fs`, `node:child_process`, `node:test`) en `src/` y `scripts/`. Las dependencias MCP y el empaquetador ligero (`esbuild`) viven aislados en `mcp/`.
+2. **Única fuente de verdad visual (`src/ui/svg-graph.mjs`):** el diagrama SVG de carriles/worktrees y el grafo DAG interactivo viven en `src/ui/svg-graph.mjs` y se comparten entre el dashboard web y la MCP App Portfolio para garantizar paridad visual del 100%.
+3. **Agnóstico de agentes y repositorios:** nunca hardcodear agentes concretos, zonas horarias fijas, rutas personales ni nombres de proyectos privados en `src/`, `mcp/` o `tests/`. Toda personalización local vive en `gitbranches.config.json` o `gitbranches.profiles.local.json` (ambos en `.gitignore`).
+4. **Pruebas auto-contenidas:** todas las pruebas (`tests/*.test.mjs` y `mcp/tests/*.test.mjs`) deben usar directorios temporales (`os.tmpdir()`) y transportes/servidores efímeros.
+5. **Seguridad:**
+   - Invocar siempre `execFileSync` / `execFile` / `spawn` con arreglo de argumentos (nunca interpolación de shell) y operaciones Git estrictamente de solo lectura (`GIT_OPTIONAL_LOCKS=0`).
    - El servidor HTTP escucha exclusivamente en `127.0.0.1` y valida `Host`/`Origin` en endpoints mutables.
-   - Validar que toda ruta raíz agregada exista y sea un directorio real, y sanitizar colores hex de configuración.
-   - Escapar todo texto dinámico en HTML/SVG y JSON embebido para prevenir XSS.
+   - Validar fechas (`YYYY-MM-DD`) en Morning Rundown para impedir path traversal y escapar todo texto dinámico en HTML/SVG para prevenir XSS.
 
 ## Comandos principales
-- `npm test` — Ejecuta la batería TDD (`node --test tests/*.test.mjs`).
-- `npm run check` — Verifica sintaxis de todos los módulos ESM.
-- `npm run build` — Genera `dist/dashboard-cartera.html` y `dist/dashboard-cartera.json`.
+
+- `npm start` / `npm run open` — Levanta el dashboard web local + SSE en `http://127.0.0.1:4320`.
 - `npm run shortcut` — Crea el acceso directo en el Escritorio (Windows, macOS o Linux).
-- `npm start` / `npm run open` — Levanta el servidor local + SSE watcher en `http://127.0.0.1:4320`.
+- `npm run setup:mcp` — Instala, compila y configura el servidor MCP unificado (Portfolio + Morning Rundown) para Antigravity, Claude, Cursor o Codex.
+- `npm run build` — Genera artefactos estáticos del dashboard web en `dist/`.
+- `npm run check` / `npm test` — Verifica sintaxis y tests del core cero dependencias.
+- `npm run mcp:build` / `npm run mcp:test` — Compila y verifica las MCP Apps y el servidor MCP.
+- `npm run verify:all` — Ejecuta la batería completa (core + MCP).

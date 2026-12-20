@@ -4,8 +4,11 @@ import {
   DEFAULT_PROJECTS_ROOT,
   DEFAULT_CONFIG_PATH,
   DEFAULT_PROFILES_PATH,
+  DEFAULT_RUNDOWN_DIR,
   DEFAULT_AGENTS,
   AGENT_PRESETS,
+  WORKFLOW_PRESETS,
+  resolveWorkflowPreset,
   normalizeAgentsConfig,
   loadConfig,
   saveConfig,
@@ -29,6 +32,7 @@ import {
   collectPortfolioDataAsync
 } from './progress/evaluator.mjs';
 import { renderDashboardHtml } from './ui/render-html.mjs';
+import { renderBranchTopologySvg, renderBranchDagSvg, getBrowserSvgGraphBundle } from './ui/svg-graph.mjs';
 import {
   buildOpenBrowserCommand,
   isAllowedLocalRequest,
@@ -41,10 +45,13 @@ export {
   DEFAULT_PROJECTS_ROOT,
   DEFAULT_CONFIG_PATH,
   DEFAULT_PROFILES_PATH,
+  DEFAULT_RUNDOWN_DIR,
   DEFAULT_AGENTS,
   AGENT_PRESETS,
+  WORKFLOW_PRESETS,
   EXCLUDED_FOLDERS,
   DEFAULT_PROBE_CACHE_TTL_MS,
+  resolveWorkflowPreset,
   normalizeAgentsConfig,
   loadConfig,
   saveConfig,
@@ -62,6 +69,9 @@ export {
   collectPortfolioData,
   collectPortfolioDataAsync,
   renderDashboardHtml,
+  renderBranchTopologySvg,
+  renderBranchDagSvg,
+  getBrowserSvgGraphBundle,
   buildOpenBrowserCommand,
   isAllowedLocalRequest,
   writeDashboardArtifacts,
