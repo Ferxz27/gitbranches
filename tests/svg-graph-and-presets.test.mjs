@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -9,6 +9,8 @@ import {
   saveConfig,
   createDefaultConfig
 } from '../src/config.mjs';
+import { readLatestRundownSnapshot } from '../src/progress/rundown-reader.mjs';
+import { renderDashboardHtml } from '../src/ui/render-html.mjs';
 import {
   renderBranchTopologySvg,
   renderBranchDagSvg,
@@ -156,4 +158,56 @@ test('renderBranchTopologySvg y renderBranchDagSvg generan SVG accesible, adapta
   const bundle = getBrowserSvgGraphBundle();
   assert.match(bundle, /function renderBranchTopologySvg/);
   assert.match(bundle, /function renderBranchDagSvg/);
+});
+
+test('readLatestRundownSnapshot y renderDashboardHtml manejan Morning Rundown opcional y diff', () => {
+  assert.equal(readLatestRundownSnapshot(null), null);
+  assert.equal(readLatestRundownSnapshot({ enabled: false, dataDir: tmpdir() }), null);
+
+  const dir = mkdtempSync(join(tmpdir(), 'gb-web-rundown-'));
+  try {
+    assert.equal(readLatestRundownSnapshot({ enabled: true, dataDir: dir, timezone: 'UTC' }), null);
+
+    writeFileSync(
+      join(dir, '2026-12-19.json'),
+      JSON.stringify({
+        date: '2026-12-19',
+        summary: 'Ayer',
+        blockers: [{ title: 'CI caído', severity: 'high' }]
+      }),
+      'utf8'
+    );
+    const latest = {
+      date: '2026-12-20',
+      summary: 'Hoy enfoque en merge',
+      blockers: [{ title: 'PR #12 abierto', severity: 'medium' }],
+      agenda: [{ title: 'Sync equipo', start: '10:00' }],
+      nextAction: { title: 'Revisar PR #12' }
+    };
+    writeFileSync(join(dir, '2026-12-20.json'), JSON.stringify(latest), 'utf8');
+    writeFileSync(join(dir, 'latest.json'), JSON.stringify(latest), 'utf8');
+
+    const loaded = readLatestRundownSnapshot({ enabled: true, dataDir: dir, timezone: 'America/Mexico_City' });
+    assert.ok(loaded);
+    assert.equal(loaded.date, '2026-12-20');
+    assert.equal(loaded.availableDatesCount, 2);
+    assert.deepEqual(loaded.diff.newBlockers, ['PR #12 abierto']);
+    assert.deepEqual(loaded.diff.resolvedBlockers, ['CI caído']);
+
+    const mockPortfolio = {
+      rootPath: dir,
+      generatedAtLocal: '2026-12-20 14:00',
+      metrics: { totalProjects: 0, totalBranches: 0, activeProjects: 0, deployedOrDelivered: 0, averageProgress: 0 },
+      projects: []
+    };
+    const htmlWithRundown = renderDashboardHtml(mockPortfolio, { rundown: loaded });
+    assert.match(htmlWithRundown, /id="rundown-section"/);
+    assert.match(htmlWithRundown, /Revisar PR #12/);
+    assert.match(htmlWithRundown, /renderOptionalRundown/);
+
+    const htmlWithoutRundown = renderDashboardHtml(mockPortfolio, { rundown: null });
+    assert.match(htmlWithoutRundown, /id="rundown-section"[^>]*hidden/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

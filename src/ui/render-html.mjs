@@ -27,8 +27,9 @@ export function renderDashboardHtml(portfolio, options = {}) {
       ? portfolio.agents
       : [];
   const workspaceLabel = String(options.workspaceLabel ?? portfolio.workspaceLabel ?? '').trim();
+  const rundown = options.rundown ?? portfolio.rundown ?? null;
 
-  const safeJson = serializeSafeJson({ ...portfolio, roots, activeRoot, agents, workspaceLabel });
+  const safeJson = serializeSafeJson({ ...portfolio, roots, activeRoot, agents, workspaceLabel, rundown });
   const safeRootsJson = serializeSafeJson(roots);
   const safeActiveRootJson = serializeSafeJson(activeRoot);
 
@@ -102,6 +103,8 @@ export function renderDashboardHtml(portfolio, options = {}) {
 
     <div id="tab-panel-portfolio">
       <section class="kpi-grid" id="kpi-container" aria-label="Indicadores globales"></section>
+
+      <section id="rundown-section" class="rundown-web-slot" aria-label="Resumen diario Morning Rundown" hidden></section>
 
       <section class="overview-panel" aria-label="Resumen global de progreso">
         <div class="panel-title-row">

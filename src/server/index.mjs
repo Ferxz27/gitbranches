@@ -16,6 +16,7 @@ import {
   collectPortfolioDataAsync,
   hasStaleWebProbes
 } from '../progress/evaluator.mjs';
+import { readLatestRundownSnapshot } from '../progress/rundown-reader.mjs';
 import { renderDashboardHtml } from '../ui/render-html.mjs';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -181,7 +182,8 @@ export function startDashboardWatchServer({
     roots: config.roots,
     activeRoot,
     agents: config.agents,
-    workspaceLabel: config.workspaceLabel
+    workspaceLabel: config.workspaceLabel,
+    rundown: readLatestRundownSnapshot(config.rundown)
   });
 
   const buildSnapshot = (targetRoot = activeRoot) => {

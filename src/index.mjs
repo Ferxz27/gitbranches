@@ -33,6 +33,7 @@ import {
 } from './progress/evaluator.mjs';
 import { renderDashboardHtml } from './ui/render-html.mjs';
 import { renderBranchTopologySvg, renderBranchDagSvg, getBrowserSvgGraphBundle } from './ui/svg-graph.mjs';
+import { readLatestRundownSnapshot } from './progress/rundown-reader.mjs';
 import {
   buildOpenBrowserCommand,
   isAllowedLocalRequest,
@@ -68,6 +69,7 @@ export {
   verifyProjectDeploymentAsync,
   collectPortfolioData,
   collectPortfolioDataAsync,
+  readLatestRundownSnapshot,
   renderDashboardHtml,
   renderBranchTopologySvg,
   renderBranchDagSvg,
@@ -133,7 +135,8 @@ if (isMain) {
       roots: cfg.roots,
       activeRoot: targetRoot,
       agents: cfg.agents,
-      workspaceLabel: cfg.workspaceLabel
+      workspaceLabel: cfg.workspaceLabel,
+      rundown: readLatestRundownSnapshot(cfg.rundown)
     };
     const runner = shouldProbe
       ? writeDashboardArtifactsAsync(targetRoot, outDir, {

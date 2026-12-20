@@ -552,6 +552,101 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
       }
     }
 
+    function renderOptionalRundown(data) {
+      const slot = document.getElementById('rundown-section');
+      if (!slot) return;
+      const r = data?.rundown;
+      const snap = r?.snapshot;
+      if (!snap || typeof snap !== 'object') {
+        slot.hidden = true;
+        slot.innerHTML = '';
+        return;
+      }
+      slot.hidden = false;
+      const blockers = Array.isArray(snap.blockers) ? snap.blockers : [];
+      const agenda = Array.isArray(snap.agenda) ? snap.agenda : [];
+      const emails = Array.isArray(snap.emails) ? snap.emails : [];
+      const github = Array.isArray(snap.github) ? snap.github : [];
+      const notion = Array.isArray(snap.notion) ? snap.notion : [];
+      const urgentCount = emails.filter((e) => e.urgent).length;
+
+      const linkIfSafe = (url, label) => isSafeHttpUrl(url)
+        ? ' <a class="rundown-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(label) + '</a>'
+        : '';
+
+      const nextHtml = snap.nextAction?.title
+        ? '<div class="rundown-next-box">' +
+            '<span class="rundown-next-label">Siguiente acción recomendada</span>' +
+            '<strong>' + escapeHtml(snap.nextAction.title) + '</strong>' +
+            (snap.nextAction.reason ? '<span class="rundown-meta">' + escapeHtml(snap.nextAction.reason) + '</span>' : '') +
+          '</div>'
+        : '';
+
+      const diffHtml = r.diff && ((r.diff.newBlockers?.length || 0) > 0 || (r.diff.resolvedBlockers?.length || 0) > 0)
+        ? '<div class="rundown-diff-line">' +
+            '<strong>vs ' + escapeHtml(r.diff.previousDate) + ':</strong> ' +
+            (r.diff.newBlockers?.length ? 'Nuevos: ' + escapeHtml(r.diff.newBlockers.join(', ')) + ' ' : '') +
+            (r.diff.resolvedBlockers?.length ? 'Resueltos: ' + escapeHtml(r.diff.resolvedBlockers.join(', ')) : '') +
+          '</div>'
+        : '';
+
+      const renderItems = (title, listHtml, count) => count > 0
+        ? '<div class="rundown-mini-card"><div class="rundown-mini-head"><span>' + escapeHtml(title) + '</span><span class="badge badge-neutral">' + count + '</span></div><ul class="rundown-mini-list">' + listHtml + '</ul></div>'
+        : '';
+
+      const blockersHtml = renderItems(
+        'Bloqueos',
+        blockers.slice(0, 6).map((b) => '<li><strong>' + escapeHtml(b.title) + '</strong>' + (b.detail ? '<span class="rundown-meta"> · ' + escapeHtml(b.detail) + '</span>' : '') + linkIfSafe(b.url, 'Abrir') + '</li>').join(''),
+        blockers.length
+      );
+      const agendaHtml = renderItems(
+        'Agenda hoy',
+        agenda.slice(0, 6).map((a) => '<li><code class="mono">' + escapeHtml(a.start || '') + '</code> ' + escapeHtml(a.title) + (a.clash ? ' <span class="badge badge-amber">Conflicto</span>' : '') + linkIfSafe(a.url, 'Abrir') + '</li>').join(''),
+        agenda.length
+      );
+      const emailsHtml = renderItems(
+        'Correos',
+        emails.slice(0, 6).map((em) => '<li><strong>' + escapeHtml(em.subject) + '</strong> <span class="rundown-meta">(' + escapeHtml(em.from || '') + ')</span>' + (em.urgent ? ' <span class="badge badge-amber">Urgente</span>' : '') + linkIfSafe(em.url, 'Abrir') + '</li>').join(''),
+        emails.length
+      );
+      const githubHtml = renderItems(
+        'GitHub PRs / Issues',
+        github.slice(0, 6).map((g) => '<li><code class="mono">' + escapeHtml((g.repo || '') + '#' + (g.number || '')) + '</code> ' + escapeHtml(g.title) + linkIfSafe(g.url, 'Abrir') + '</li>').join(''),
+        github.length
+      );
+      const notionHtml = renderItems(
+        'Notion',
+        notion.slice(0, 6).map((n) => '<li>' + escapeHtml(n.title) + (n.due ? ' <span class="rundown-meta">(' + escapeHtml(n.due) + ')</span>' : '') + linkIfSafe(n.url, 'Abrir') + '</li>').join(''),
+        notion.length
+      );
+
+      slot.innerHTML = \`
+        <details class="rundown-panel" open>
+          <summary class="rundown-summary-bar">
+            <span class="rundown-title">☀️ Morning Rundown · <code class="mono">\${escapeHtml(snap.date)}</code></span>
+            <span class="rundown-badges">
+              <span class="badge \${blockers.length > 0 ? 'badge-amber' : 'badge-main'}">\${blockers.length} bloqueo(s)</span>
+              <span class="badge badge-neutral">\${agenda.length} evento(s)</span>
+              <span class="badge \${urgentCount > 0 ? 'badge-amber' : 'badge-neutral'}">\${urgentCount} correo(s) urg.</span>
+              <span class="badge badge-codex">\${github.length} PR/issue</span>
+            </span>
+          </summary>
+          <div class="rundown-body">
+            \${nextHtml}
+            \${snap.summary ? '<p class="rundown-summary-text">' + escapeHtml(snap.summary) + '</p>' : ''}
+            \${diffHtml}
+            <div class="rundown-mini-grid">
+              \${blockersHtml}
+              \${agendaHtml}
+              \${emailsHtml}
+              \${githubHtml}
+              \${notionHtml}
+            </div>
+          </div>
+        </details>
+      \`;
+    }
+
     function applyPortfolioPayload(fresh) {
       window.__PORTFOLIO_DATA__ = fresh;
       if (Array.isArray(fresh.roots)) window.__ROOTS_CONFIG__ = fresh.roots;
@@ -563,6 +658,7 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
       renderLegend(fresh);
       renderRootsControls();
       renderKpis(fresh);
+      renderOptionalRundown(fresh);
       renderOverviewBars(fresh);
       renderProjects();
     }
@@ -721,6 +817,7 @@ export function buildClientScript({ safeJson, safeRootsJson, safeActiveRootJson 
     renderLegend(window.__PORTFOLIO_DATA__);
     renderRootsControls();
     renderKpis(window.__PORTFOLIO_DATA__);
+    renderOptionalRundown(window.__PORTFOLIO_DATA__);
     renderOverviewBars(window.__PORTFOLIO_DATA__);
     renderProjects();
 

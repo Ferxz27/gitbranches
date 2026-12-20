@@ -3,8 +3,8 @@
 Suite local descargable y configurable para visualizar y coordinar cualquier carpeta de proyectos o repositorio Git único. Consolida en un solo repositorio:
 
 1. **Dashboard Web Local (`src/`, cero dependencias):** grafo DAG interactivo, diagrama gráfico SVG de carriles/worktrees por agente, actualización en vivo por SSE, sondas de despliegue y acceso directo multiplataforma en el Escritorio.
-2. **MCP App · Portfolio & Worktrees (`open_portfolio`):** lleva la misma representación visual gráfica SVG de worktrees/carriles y el grafo DAG interactivo directamente dentro de tu editor/agente MCP (Antigravity, Claude, Cursor, Codex), junto con inspector de archivos locales y compuerta de revisión pre-merge.
-3. **MCP App · Morning Rundown (`open_morning_rundown` + `save_rundown_snapshot`):** resumen diario híbrido que combina la salud en vivo de tus repositorios/worktrees con snapshots diarios estructurados (bloqueos, agenda, correos urgentes, PRs/issues de GitHub y Notion) con diff día a día.
+2. **MCP App Unificada · GitBranches (`open_gitbranches`):** un único panel interactivo con **4 pestañas conectadas** dentro de tu editor/agente MCP (Antigravity, Claude, Cursor, Codex): **Hoy** (Morning Rundown + bloqueos accionables), **Portfolio** (carriles SVG + grafo DAG + badges cruzados de PRs), **Worktrees y DAG** (inspector profundo + archivos `dirty` clicables + preflight) y **Pre-Merge** (diff + revisores configurables).
+3. **Lectura opcional del Morning Rundown en el Dashboard Web:** si existe `latest.json` en `rundown.dataDir` (y `rundown.enabled` no es `false`), el dashboard web muestra un resumen compacto desplegable del día junto a tus repositorios. Si no existe, permanece oculto.
 
 ## Arquitectura Todo-en-Uno
 
@@ -83,10 +83,10 @@ npm run setup:mcp -- --client codex --preset ecc --root /ruta/a/tus/proyectos
 
 | Herramienta | Tipo | Descripción |
 | --- | --- | --- |
-| `open_portfolio` | Entrypoint UI (`aux_pane` + `global`) | Abre **GitBranches Portfolio**: tarjetas con diagrama SVG de worktrees/carriles, grafo DAG interactivo, selector de workspace, inspector de archivos locales y compuerta pre-merge |
-| `open_morning_rundown` | Entrypoint UI (`aux_pane` + `global`) | Abre **Morning Rundown**: salud en vivo de worktrees/repos + snapshot diario de bloqueos, agenda, correos, GitHub y Notion con diff día a día |
-| `save_rundown_snapshot` | Tool | Persiste el snapshot diario validado (`YYYY-MM-DD.json`) y actualiza el dashboard |
-| `portfolio_refresh` / `portfolio_project_detail` / `portfolio_preflight` / `portfolio_review_gate` / `rundown_refresh` | App tools (0 tokens) | Interacción en vivo desde las MCP Apps sin consumir tokens del modelo |
+| `open_gitbranches` | Entrypoint UI único (`aux_pane` + `global`) | Abre **GitBranches** (4 pestañas: **Hoy**, **Portfolio**, **Worktrees y DAG**, **Pre-Merge**) sin iconos duplicados |
+| `open_portfolio` / `open_morning_rundown` | Alias compatibles (sin entrypoint extra) | Abren la misma app unificada enfocando la pestaña Portfolio o Hoy |
+| `save_rundown_snapshot` | Tool | Persiste el snapshot diario validado (`YYYY-MM-DD.json` + `latest.json`) y actualiza la pestaña Hoy |
+| `portfolio_refresh` / `portfolio_project_detail` / `portfolio_preflight` / `portfolio_review_gate` / `rundown_refresh` | App tools (0 tokens) | Interacción en vivo desde la MCP App sin consumir tokens del modelo |
 
 ## Configuración (`gitbranches.config.json`)
 
@@ -104,6 +104,7 @@ Copia [gitbranches.config.example.json](./gitbranches.config.example.json) como 
     { "id": "mis-proyectos", "label": "Mis Proyectos", "path": "/ruta/a/tus/proyectos" }
   ],
   "rundown": {
+    "enabled": true,
     "dataDir": ".gitbranches/rundown",
     "timezone": "UTC",
     "sources": ["github", "notion", "gmail", "calendar"]

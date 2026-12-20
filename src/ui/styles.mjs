@@ -1264,4 +1264,122 @@ export const DASHBOARD_STYLES = `
       border-color: var(--danger);
       color: #fff;
     }
+
+    /* Optional Morning Rundown panel (shown only when latest.json exists) */
+    .rundown-web-slot {
+      margin-block-end: 1.4rem;
+    }
+
+    .rundown-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .rundown-summary-bar {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.85rem 1.15rem;
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--text);
+      background: var(--bg-elevated);
+    }
+
+    .rundown-summary-bar::-webkit-details-marker { display: none; }
+
+    .rundown-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    .rundown-body {
+      padding: 1rem 1.15rem;
+      display: grid;
+      gap: 0.85rem;
+      border-block-start: 1px solid var(--border-subtle);
+    }
+
+    .rundown-next-box {
+      display: grid;
+      gap: 0.2rem;
+      padding: 0.72rem 0.95rem;
+      border-radius: 9px;
+      border: 1px solid var(--codex-border);
+      background: var(--codex-bg);
+    }
+
+    .rundown-next-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--codex);
+    }
+
+    .rundown-summary-text {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .rundown-diff-line {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .rundown-mini-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .rundown-mini-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      padding: 0.7rem 0.85rem;
+      display: grid;
+      gap: 0.45rem;
+      align-content: start;
+    }
+
+    .rundown-mini-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .rundown-mini-list {
+      margin: 0;
+      padding-inline-start: 1rem;
+      display: grid;
+      gap: 0.3rem;
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+
+    .rundown-meta {
+      color: var(--text-muted);
+      font-size: 0.75rem;
+    }
+
+    .rundown-link {
+      color: var(--codex);
+      text-decoration: none;
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+
+    .rundown-link:hover { text-decoration: underline; }
 `;

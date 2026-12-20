@@ -1,9 +1,13 @@
 # GitBranches — Guía Todo-en-Uno para Agentes IA y Contribuidores
 
-Suite local descargable y configurable para visualizar y supervisar repositorios Git con **Dashboard Web independiente (cero dependencias)** + **Servidor MCP App unificado** (`mcp/`) que expone:
+Suite local descargable y configurable para visualizar y supervisar repositorios Git con **Dashboard Web independiente (cero dependencias)** + **una única MCP App unificada** (`mcp/`, entrypoint `open_gitbranches`) con 4 pestañas conectadas:
 
-1. **GitBranches Portfolio & Worktrees** (`open_portfolio`): diagrama gráfico SVG de carriles/worktrees, grafo DAG interactivo de commits, inspector de archivos locales con `file://` URI y compuerta de revisión pre-merge configurable.
-2. **Morning Rundown** (`open_morning_rundown` + `save_rundown_snapshot`): resumen diario híbrido que combina salud en vivo de los repositorios/worktrees con snapshots estructurados de GitHub, Notion, Gmail y Calendar.
+1. **Hoy (Morning Rundown):** bloqueos Git en vivo accionables (saltan directo a Worktrees/DAG o Pre-Merge), agenda, correos, GitHub PRs/issues, Notion y diff día a día.
+2. **Portfolio:** diagrama gráfico SVG de carriles/worktrees, grafo DAG interactivo y badges cruzados de PRs/issues del snapshot.
+3. **Worktrees y DAG:** inspector profundo (36 commits), archivos locales `dirty` con `file://` URI y preflight de solo lectura.
+4. **Pre-Merge:** `git diff --stat`, archivos cambiados, revisores configurados y lanzamiento de revisión.
+
+Los alias `open_portfolio`, `open_morning_rundown` y `save_rundown_snapshot` siguen disponibles apuntando al mismo recurso `ui://gitbranches/app.html` sin duplicar iconos en la barra lateral. El Dashboard Web lee `latest.json` opcionalmente en modo solo lectura si `rundown.enabled` no es `false`.
 
 ---
 
@@ -24,7 +28,7 @@ Si un usuario te pide **instalar, configurar GitBranches, conectar los MCP Apps 
    - Validar que todas las rutas en `roots` existan realmente en el equipo del usuario.
 4. **Instalar y conectar el servidor MCP unificado (opcional pero recomendado):**
    - Ejecutar `npm run setup:mcp` (acepta `--client antigravity|claude|cursor|codex|print`, `--preset <id>`, `--root <ruta>`, `--data-dir <ruta>`):
-     - **Antigravity:** instala dependencias en `mcp/`, empaqueta las MCP Apps HTML/SVG en `mcp/dist/` y crea el plugin listo para usar en `~/.gemini/config/plugins/gitbranches/` con los dos entrypoints (`GitBranches Portfolio` y `Morning Rundown`).
+     - **Antigravity:** instala dependencias en `mcp/`, empaqueta la MCP App unificada (`mcp/dist/gitbranches-app.html`) y crea el plugin en `~/.gemini/config/plugins/gitbranches/` con el entrypoint único **`GitBranches`**.
      - **Claude / Cursor / Codex:** instala, empaqueta y muestra la configuración exacta `mcpServers` (JSON o TOML) lista para pegar.
 5. **Verificar funcionamiento real:**
    - Ejecutar `npm run verify:all` (comprueba sintaxis ESM del core, tests del core, build de las MCP Apps y tests del servidor MCP sobre `InMemoryTransport`).

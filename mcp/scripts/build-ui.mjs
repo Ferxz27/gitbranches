@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Bundles both GitBranches MCP Apps (`portfolio-app.mjs` and `rundown-app.mjs`)
- * together with `@modelcontextprotocol/ext-apps` and the shared `src/ui/svg-graph.mjs`
- * into self-contained, CSP-compliant single-file HTML documents under `mcp/dist/`.
+ * Bundles the single unified GitBranches MCP App (`mcp/ui/app.mjs`) together with
+ * `@modelcontextprotocol/ext-apps` and the shared `src/ui/svg-graph.mjs` into one
+ * CSP-compliant self-contained HTML document: `mcp/dist/gitbranches-app.html`.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
@@ -15,19 +15,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const MCP_ROOT = resolve(__dirname, '..');
 const DIST_DIR = join(MCP_ROOT, 'dist');
-
-const APPS = [
-  {
-    entry: join(MCP_ROOT, 'ui', 'portfolio-app.mjs'),
-    outFile: join(DIST_DIR, 'portfolio-app.html'),
-    title: 'GitBranches · Portfolio & Worktrees'
-  },
-  {
-    entry: join(MCP_ROOT, 'ui', 'rundown-app.mjs'),
-    outFile: join(DIST_DIR, 'rundown-app.html'),
-    title: 'GitBranches · Morning Rundown'
-  }
-];
+const ENTRY = join(MCP_ROOT, 'ui', 'app.mjs');
+const OUT_FILE = join(DIST_DIR, 'gitbranches-app.html');
 
 function escapeInlineScript(js) {
   return js.replace(/<\/script/gi, '<\\/script');
@@ -53,23 +42,30 @@ function wrapSingleFileHtml({ title, css, js }) {
 
 mkdirSync(DIST_DIR, { recursive: true });
 
-for (const appSpec of APPS) {
-  const result = await esbuild.build({
-    entryPoints: [appSpec.entry],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: ['es2022'],
-    minify: true,
-    write: false
-  });
-  const bundledJs = result.outputFiles[0].text;
-  const html = wrapSingleFileHtml({
-    title: appSpec.title,
-    css: MCP_APP_SHARED_STYLES,
-    js: bundledJs
-  });
-  writeFileSync(appSpec.outFile, html, 'utf8');
-  const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
-  console.log(`[mcp:build-ui] ${appSpec.outFile} (${kb} KiB)`);
+// Remove legacy split HTML bundles if present
+for (const legacy of ['portfolio-app.html', 'rundown-app.html']) {
+  const legacyPath = join(DIST_DIR, legacy);
+  if (existsSync(legacyPath)) {
+    unlinkSync(legacyPath);
+  }
 }
+
+const result = await esbuild.build({
+  entryPoints: [ENTRY],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: ['es2022'],
+  minify: true,
+  write: false
+});
+
+const html = wrapSingleFileHtml({
+  title: 'GitBranches',
+  css: MCP_APP_SHARED_STYLES,
+  js: result.outputFiles[0].text
+});
+
+writeFileSync(OUT_FILE, html, 'utf8');
+const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
+console.log(`[mcp:build-ui] ${OUT_FILE} (${kb} KiB)`);

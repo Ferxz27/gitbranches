@@ -30,6 +30,7 @@
     }
   ],
   "rundown": {
+    "enabled": true,
     "dataDir": ".gitbranches/rundown",
     "timezone": "UTC",
     "sources": ["github", "notion", "gmail", "calendar"]

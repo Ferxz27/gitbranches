@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Unified MCP App Server for GitBranches (SEP-1865 + Antigravity extensions).
+ * Unified Single MCP App Server for GitBranches (SEP-1865 + Antigravity extensions).
  *
- * Exposes two interactive MCP App entrypoints from a single configurable server:
- * 1. `open_portfolio`       -> `ui://gitbranches/portfolio.html`
- *    Live read-only Git portfolio with graphical SVG Worktree Lanes, Interactive
- *    Commit DAG, Worktree & Dirty-file Inspector, and Pre-Merge Review Gate.
- * 2. `open_morning_rundown` -> `ui://gitbranches/rundown.html`
- *    Daily executive briefing combining live GitBranches portfolio blockers with
- *    persisted daily snapshots (GitHub, Notion, Gmail, Calendar, next action).
+ * Exposes ONE visual MCP App (`ui://gitbranches/app.html`, entrypoint "GitBranches")
+ * with 4 connected tabs:
+ *   1. `rundown`   (Hoy — Morning Rundown + live actionable portfolio blockers)
+ *   2. `portfolio` (Portfolio — SVG Worktree Lanes / Interactive DAG / cross PR badges)
+ *   3. `worktrees` (Worktrees y DAG — deep inspector + clickable dirty files + Preflight)
+ *   4. `review`    (Pre-Merge — diff stat + configurable reviewers + launch review)
+ *
+ * Backwards-compatible tools (`open_portfolio`, `open_morning_rundown`,
+ * `save_rundown_snapshot`) point at the same `APP_URI` with NO duplicate entrypoints.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -33,16 +35,16 @@ import {
   DEFAULT_RUNDOWN_DIR,
   SnapshotInputSchema,
   buildRundownPayload,
+  extractLiveBlockers,
   saveSnapshot
 } from './rundown-store.mjs';
 
-export const PORTFOLIO_APP_URI = 'ui://gitbranches/portfolio.html';
-export const RUNDOWN_APP_URI = 'ui://gitbranches/rundown.html';
+export const APP_URI = 'ui://gitbranches/app.html';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const DEFAULT_PORTFOLIO_HTML_PATH = resolve(__dirname, '..', 'dist', 'portfolio-app.html');
-const DEFAULT_RUNDOWN_HTML_PATH = resolve(__dirname, '..', 'dist', 'rundown-app.html');
+const DEFAULT_APP_HTML_PATH = resolve(__dirname, '..', 'dist', 'gitbranches-app.html');
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function parseCliFlag(argv, prefix) {
   const hit = argv.find((a) => a.startsWith(prefix));
@@ -58,44 +60,41 @@ export function resolveHtmlAsset(envKey, fallbackPath, title) {
   return readFileSync(candidate, 'utf8');
 }
 
-function summarizePortfolioForModel(summary) {
-  const m = summary.metrics;
-  const header = summary.workspaceLabel
-    ? `GitBranches Portfolio (${summary.workspaceLabel})`
-    : 'GitBranches Portfolio';
-  const lines = [
-    `${header} — ${m.totalProjects} proyectos | ${m.totalBranches} ramas | ${m.totalWorktrees} worktrees | Divergentes: ${m.divergedProjects} | Con cambios locales: ${m.dirtyProjects} | Avance promedio: ${m.averageProgress}%.`,
-    ...summary.projects.map((p) => {
-      const gh = p.hasGithubRemote ? 'GitHub' : 'Local';
-      const status = p.diverged ? 'DIVERGENTE' : p.totalDirty > 0 ? `${p.totalDirty} dirty` : 'limpio';
-      return `- ${p.folder} [${gh}] (${p.primaryAgent}): ${p.rootBranch}@${p.rootCommit || '?'} | ${p.git.worktrees.length} wt | ${status} | ${p.progressPercent}%`;
-    })
-  ];
-  return lines.join('\n');
-}
-
-function summarizeRundownForModel(payload) {
+function summarizeUnifiedForModel({ portfolio, rundown, initialTab }) {
   const lines = [];
-  if (payload.snapshot) {
-    const s = payload.snapshot;
+  if (portfolio?.metrics) {
+    const m = portfolio.metrics;
+    const header = portfolio.workspaceLabel ? `GitBranches (${portfolio.workspaceLabel})` : 'GitBranches';
+    lines.push(
+      `${header} [tab: ${initialTab}] — ${m.totalProjects} proyectos | ${m.totalBranches} ramas | ${m.totalWorktrees} worktrees | Divergentes: ${m.divergedProjects} | Cambios locales: ${m.dirtyProjects} | Avance: ${m.averageProgress}%.`
+    );
+  }
+  if (rundown?.snapshot) {
+    const s = rundown.snapshot;
     lines.push(
       `Morning Rundown (${s.date}) — Bloqueos: ${s.blockers.length} | Agenda: ${s.agenda.length} | Correos: ${s.emails.length} | GitHub: ${s.github.length} | Notion: ${s.notion.length}.`
     );
     if (s.nextAction?.title) {
-      lines.push(`Siguiente acción recomendada: ${s.nextAction.title}`);
+      lines.push(`Siguiente acción: ${s.nextAction.title}`);
     }
-  } else {
-    lines.push(
-      `Morning Rundown — Sin snapshot guardado aún (hoy ${payload.today}). Usa save_rundown_snapshot para guardar el resumen diario.`
-    );
+  } else if (rundown?.enabled !== false) {
+    lines.push(`Morning Rundown — Sin snapshot guardado aún (hoy ${rundown?.today || ''}).`);
   }
-  if (payload.livePortfolio?.metrics) {
-    const m = payload.livePortfolio.metrics;
-    lines.push(
-      `Portfolio en vivo: ${m.totalProjects} proyectos | ${m.totalWorktrees} worktrees | Divergentes: ${m.divergedProjects} | Con cambios locales: ${m.dirtyProjects} | Limpios: ${m.cleanProjects}.`
-    );
+  if (portfolio?.projects?.length) {
+    for (const p of portfolio.projects) {
+      const gh = p.hasGithubRemote ? 'GitHub' : 'Local';
+      const st = p.diverged ? 'DIVERGENTE' : p.totalDirty > 0 ? `${p.totalDirty} dirty` : 'limpio';
+      lines.push(`- ${p.folder} [${gh}] (${p.primaryAgent}): ${p.rootBranch}@${p.rootCommit || '?'} | ${p.git.worktrees.length} wt | ${st} | ${p.progressPercent}%`);
+    }
   }
   return lines.join('\n');
+}
+
+function normalizeLegacyTab(tab, hasProject) {
+  if (hasProject && !tab) return 'worktrees';
+  if (tab === 'detail') return 'worktrees';
+  if (tab === 'rundown' || tab === 'portfolio' || tab === 'worktrees' || tab === 'review') return tab;
+  return 'portfolio';
 }
 
 export function createGitBranchesMcpServer(options = {}) {
@@ -122,59 +121,132 @@ export function createGitBranchesMcpServer(options = {}) {
 
   const codexClient = options.codexClient ?? (process.env.GITBRANCHES_MCP_CLIENT === 'codex');
   const readOnlyAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-  const portfolioAppOnlyMeta = { ui: { resourceUri: PORTFOLIO_APP_URI, visibility: codexClient ? ['model'] : ['app'] } };
-  const rundownAppOnlyMeta = { ui: { resourceUri: RUNDOWN_APP_URI, visibility: codexClient ? ['model'] : ['app'] } };
+  const appOnlyMeta = { ui: { resourceUri: APP_URI, visibility: codexClient ? ['model'] : ['app'] } };
+  const compatUiMeta = { ui: { resourceUri: APP_URI } };
 
   const server = new McpServer(
-    { name: 'gitbranches', version: '1.0.0' },
+    { name: 'gitbranches', version: '2.0.0' },
     { capabilities: { resources: {}, tools: {} } }
   );
 
-  // ── UI Resources ──────────────────────────────────────────────────────────
+  // ── Shared payload builders ───────────────────────────────────────────────
+
+  const loadCurrentPortfolio = (requestedRoot = null, dagMaxNodes = 12) => {
+    if (typeof options.loadPortfolio === 'function') return options.loadPortfolio();
+    return loadPortfolioPayload({
+      configPath,
+      rootPath: resolveRootArg(requestedRoot),
+      profilesPath: options.profilesPath,
+      pluginsDir: options.pluginsDir,
+      dagMaxNodes
+    });
+  };
+
+  const buildCurrentRundown = (date = null, portfolioRef = null) => {
+    const cfg = getEffectiveConfig();
+    const enabled = cfg.rundown?.enabled !== false;
+    const base = buildRundownPayload({
+      dataDir: getEffectiveDataDir(),
+      date: date || null,
+      timezone: cfg.rundown?.timezone,
+      sources: cfg.rundown?.sources,
+      workflowPreset: cfg.workflowPreset,
+      workspaceLabel: cfg.workspaceLabel,
+      loadPortfolio: null
+    });
+    return {
+      ...base,
+      enabled,
+      liveBlockers: portfolioRef ? extractLiveBlockers(portfolioRef) : base.liveBlockers
+    };
+  };
+
+  const buildUnifiedPayload = ({ root = null, project = null, date = null, tab = null, viewMode = null } = {}) => {
+    const cfg = getEffectiveConfig();
+    const rundownEnabled = cfg.rundown?.enabled !== false;
+    const portfolio = loadCurrentPortfolio(root, 12);
+    const rundown = buildCurrentRundown(date, portfolio);
+
+    let initialTab = tab;
+    if (!initialTab) {
+      if (project) initialTab = 'worktrees';
+      else if (rundownEnabled && rundown.availableDates.length > 0) initialTab = 'rundown';
+      else initialTab = 'portfolio';
+    }
+    if (initialTab === 'rundown' && !rundownEnabled) {
+      initialTab = 'portfolio';
+    }
+
+    return {
+      initialTab,
+      initialProject: project || null,
+      initialViewMode: viewMode || 'lanes',
+      rundownEnabled,
+      portfolio,
+      rundown
+    };
+  };
+
+  // ── Single Unified UI Resource ────────────────────────────────────────────
 
   registerAppResource(
     server,
-    'GitBranches Portfolio & Worktrees App',
-    PORTFOLIO_APP_URI,
+    'GitBranches Unified App',
+    APP_URI,
     {
-      description: 'Interfaz gráfica interactiva de repositorios, carriles de worktrees SVG, grafo DAG y compuerta pre-merge.',
+      description: 'App unificada GitBranches: Hoy (Morning Rundown), Portfolio SVG/DAG, Worktrees y DAG, y Compuerta Pre-Merge.',
       mimeType: RESOURCE_MIME_TYPE,
       _meta: { ui: { prefersBorder: false } }
     },
     async () => ({
       contents: [
         {
-          uri: PORTFOLIO_APP_URI,
+          uri: APP_URI,
           mimeType: RESOURCE_MIME_TYPE,
-          text: options.portfolioHtml ?? resolveHtmlAsset('GITBRANCHES_PORTFOLIO_HTML', DEFAULT_PORTFOLIO_HTML_PATH, 'GitBranches Portfolio'),
+          text: options.appHtml ?? resolveHtmlAsset('GITBRANCHES_APP_HTML', DEFAULT_APP_HTML_PATH, 'GitBranches'),
           _meta: { ui: { prefersBorder: false } }
         }
       ]
     })
   );
 
-  registerAppResource(
+  // ── Single Visual Entrypoint ──────────────────────────────────────────────
+
+  registerAppTool(
     server,
-    'GitBranches Morning Rundown App',
-    RUNDOWN_APP_URI,
+    'open_gitbranches',
     {
-      description: 'Dashboard matutino híbrido: salud en vivo de worktrees/repositorios + snapshots diarios de GitHub, Notion, Gmail y Calendar.',
-      mimeType: RESOURCE_MIME_TYPE,
-      _meta: { ui: { prefersBorder: false } }
-    },
-    async () => ({
-      contents: [
-        {
-          uri: RUNDOWN_APP_URI,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: options.rundownHtml ?? resolveHtmlAsset('GITBRANCHES_RUNDOWN_HTML', DEFAULT_RUNDOWN_HTML_PATH, 'GitBranches Morning Rundown'),
-          _meta: { ui: { prefersBorder: false } }
+      title: 'GitBranches',
+      annotations: readOnlyAnnotations,
+      description:
+        'Abre la MCP App unificada GitBranches con 4 pestañas conectadas: Hoy (Morning Rundown), Portfolio (carriles SVG + DAG), Worktrees y DAG (archivos locales + preflight) y Pre-Merge.',
+      inputSchema: z.object({
+        tab: z.enum(['rundown', 'portfolio', 'worktrees', 'review']).optional().describe('Pestaña inicial (opcional).'),
+        project: z.string().optional().describe('Carpeta de proyecto inicial a enfocar (opcional).'),
+        root: z.string().optional().describe('Carpeta raíz de repositorios o repositorio único (opcional).'),
+        date: z.string().regex(DATE_RE).optional().describe('Fecha YYYY-MM-DD del snapshot de Morning Rundown (opcional).'),
+        viewMode: z.enum(['lanes', 'dag', 'compact']).optional().describe('Modo gráfico inicial de tarjetas en Portfolio (opcional).')
+      }),
+      _meta: {
+        ui: { resourceUri: APP_URI },
+        'com.google.antigravity/ui': {
+          entrypoints: [
+            { type: 'aux_pane', title: 'GitBranches' },
+            { type: 'global', title: 'GitBranches' }
+          ]
         }
-      ]
-    })
+      }
+    },
+    async (args = {}) => {
+      const payload = buildUnifiedPayload(args);
+      return {
+        content: [{ type: 'text', text: summarizeUnifiedForModel(payload) }],
+        structuredContent: payload
+      };
+    }
   );
 
-  // ── Entrypoint 1: Portfolio, Graphical Worktrees & DAG ───────────────────
+  // ── Backwards-Compatible Model Tools (NO duplicate entrypoints) ──────────
 
   registerAppTool(
     server,
@@ -183,43 +255,78 @@ export function createGitBranchesMcpServer(options = {}) {
       title: 'GitBranches Portfolio',
       annotations: readOnlyAnnotations,
       description:
-        'Abre la MCP App interactiva GitBranches Portfolio con diagrama SVG de worktrees/carriles, grafo DAG de commits, inspector de archivos locales y compuerta de revisión pre-merge en modo solo lectura.',
+        'Alias compatible: abre la app unificada GitBranches directamente en la pestaña Portfolio (o Worktrees si se especifica project).',
       inputSchema: z.object({
-        root: z.string().optional().describe('Ruta de carpeta de proyectos o repositorio único a inspeccionar (opcional).'),
-        project: z.string().optional().describe('Carpeta de proyecto inicial a enfocar (opcional).'),
-        tab: z.enum(['portfolio', 'detail', 'review']).optional().describe('Vista inicial (opcional).'),
-        viewMode: z.enum(['lanes', 'dag', 'compact']).optional().describe('Modo gráfico inicial de tarjetas (opcional).')
+        root: z.string().optional(),
+        project: z.string().optional(),
+        tab: z.enum(['portfolio', 'detail', 'worktrees', 'review', 'rundown']).optional(),
+        viewMode: z.enum(['lanes', 'dag', 'compact']).optional()
       }),
-      _meta: {
-        ui: { resourceUri: PORTFOLIO_APP_URI },
-        'com.google.antigravity/ui': {
-          entrypoints: [
-            { type: 'aux_pane', title: 'GitBranches Portfolio' },
-            { type: 'global', title: 'GitBranches Portfolio' }
-          ]
-        }
-      }
+      _meta: compatUiMeta
     },
     async (args = {}) => {
-      const summary = loadPortfolioPayload({
-        configPath,
-        rootPath: resolveRootArg(args?.root),
-        profilesPath: options.profilesPath,
-        pluginsDir: options.pluginsDir
+      const payload = buildUnifiedPayload({
+        root: args?.root,
+        project: args?.project,
+        tab: normalizeLegacyTab(args?.tab, Boolean(args?.project)),
+        viewMode: args?.viewMode
       });
-      const initialProject = args?.project || null;
-      const initialTab = args?.tab || (initialProject ? 'detail' : 'portfolio');
       return {
-        content: [{ type: 'text', text: summarizePortfolioForModel(summary) }],
-        structuredContent: {
-          initialProject,
-          initialTab,
-          initialViewMode: args?.viewMode || 'lanes',
-          portfolio: summary
-        }
+        content: [{ type: 'text', text: summarizeUnifiedForModel(payload) }],
+        structuredContent: payload
       };
     }
   );
+
+  registerAppTool(
+    server,
+    'open_morning_rundown',
+    {
+      title: 'Morning Rundown',
+      annotations: readOnlyAnnotations,
+      description:
+        'Alias compatible: abre la app unificada GitBranches directamente en la pestaña Hoy (Morning Rundown).',
+      inputSchema: z.object({
+        date: z.string().regex(DATE_RE).optional()
+      }),
+      _meta: compatUiMeta
+    },
+    async (args = {}) => {
+      const payload = buildUnifiedPayload({ date: args?.date, tab: 'rundown' });
+      return {
+        content: [{ type: 'text', text: summarizeUnifiedForModel(payload) }],
+        structuredContent: payload
+      };
+    }
+  );
+
+  registerAppTool(
+    server,
+    'save_rundown_snapshot',
+    {
+      title: 'Guardar snapshot Morning Rundown',
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      description:
+        'Guarda un snapshot diario estructurado (bloqueos, agenda, correos urgentes, PRs/issues de GitHub, Notion y siguiente tarea recomendada) para la pestaña Hoy de GitBranches.',
+      inputSchema: SnapshotInputSchema,
+      _meta: compatUiMeta
+    },
+    async (args) => {
+      const saved = saveSnapshot(getEffectiveDataDir(), args);
+      const payload = buildUnifiedPayload({ date: saved.date, tab: 'rundown' });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Snapshot Morning Rundown guardado para ${saved.date}.\n${summarizeUnifiedForModel(payload)}`
+          }
+        ],
+        structuredContent: payload
+      };
+    }
+  );
+
+  // ── App-Only Live Refresh & Action Tools (0 tokens) ──────────────────────
 
   registerAppTool(
     server,
@@ -227,22 +334,16 @@ export function createGitBranchesMcpServer(options = {}) {
     {
       title: 'Refrescar GitBranches Portfolio',
       description: 'Recarga el estado vivo de proyectos, worktrees SVG y grafo DAG sin consumir tokens del modelo.',
-      inputSchema: z.object({
-        root: z.string().optional()
-      }),
+      inputSchema: z.object({ root: z.string().optional() }),
       annotations: readOnlyAnnotations,
-      _meta: portfolioAppOnlyMeta
+      _meta: appOnlyMeta
     },
     async (args = {}) => {
-      const summary = loadPortfolioPayload({
-        configPath,
-        rootPath: resolveRootArg(args?.root),
-        profilesPath: options.profilesPath,
-        pluginsDir: options.pluginsDir
-      });
+      const portfolio = loadCurrentPortfolio(args?.root || null, 12);
+      const rundown = buildCurrentRundown(null, portfolio);
       return {
-        content: [{ type: 'text', text: `Actualizado (${summary.metrics.totalProjects} proyectos).` }],
-        structuredContent: { portfolio: summary }
+        content: [{ type: 'text', text: `Actualizado (${portfolio.metrics.totalProjects} proyectos).` }],
+        structuredContent: { portfolio, rundown }
       };
     }
   );
@@ -258,7 +359,7 @@ export function createGitBranchesMcpServer(options = {}) {
         root: z.string().optional()
       }),
       annotations: readOnlyAnnotations,
-      _meta: portfolioAppOnlyMeta
+      _meta: appOnlyMeta
     },
     async ({ project, root }) => {
       const detail = loadProjectDetailPayload({
@@ -287,7 +388,7 @@ export function createGitBranchesMcpServer(options = {}) {
         root: z.string().optional()
       }),
       annotations: readOnlyAnnotations,
-      _meta: portfolioAppOnlyMeta
+      _meta: appOnlyMeta
     },
     async ({ project, laneOrBranch, root }) => {
       const preflight = runReadOnlyPreflight({
@@ -310,14 +411,14 @@ export function createGitBranchesMcpServer(options = {}) {
     'portfolio_review_gate',
     {
       title: 'Compuerta de Revisión Pre-Merge',
-      description: 'Genera diff stat contra la rama raíz y paquete de revisión pre-merge configurable (CodeRabbit / Qodo / Thermos / Local Diff).',
+      description: 'Genera diff stat contra la rama raíz y paquete de revisión pre-merge configurable.',
       inputSchema: z.object({
         project: z.string().min(1),
         sourceBranch: z.string().optional(),
         root: z.string().optional()
       }),
       annotations: readOnlyAnnotations,
-      _meta: portfolioAppOnlyMeta
+      _meta: appOnlyMeta
     },
     async ({ project, sourceBranch, root }) => {
       const snapshot = buildReviewGateSnapshot({
@@ -335,112 +436,25 @@ export function createGitBranchesMcpServer(options = {}) {
     }
   );
 
-  // ── Entrypoint 2: Morning Rundown ────────────────────────────────────────
-
-  const loadPortfolioForRundown = () => {
-    if (typeof options.loadPortfolio === 'function') return options.loadPortfolio();
-    return loadPortfolioPayload({
-      configPath,
-      rootPath: resolveRootArg(null),
-      profilesPath: options.profilesPath,
-      pluginsDir: options.pluginsDir,
-      dagMaxNodes: 6
-    });
-  };
-
-  const buildCurrentRundown = (date) => {
-    const cfg = getEffectiveConfig();
-    return buildRundownPayload({
-      dataDir: getEffectiveDataDir(),
-      date: date || null,
-      timezone: cfg.rundown?.timezone,
-      sources: cfg.rundown?.sources,
-      workflowPreset: cfg.workflowPreset,
-      workspaceLabel: cfg.workspaceLabel,
-      loadPortfolio: loadPortfolioForRundown
-    });
-  };
-
-  registerAppTool(
-    server,
-    'open_morning_rundown',
-    {
-      title: 'Morning Rundown',
-      annotations: readOnlyAnnotations,
-      description:
-        'Abre el dashboard interactivo Morning Rundown con la salud en vivo de los repositorios/worktrees y el snapshot diario (bloqueos, agenda, correos, GitHub y Notion).',
-      inputSchema: z.object({
-        date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional()
-          .describe('Fecha del snapshot a mostrar en formato YYYY-MM-DD (opcional).')
-      }),
-      _meta: {
-        ui: { resourceUri: RUNDOWN_APP_URI },
-        'com.google.antigravity/ui': {
-          entrypoints: [
-            { type: 'aux_pane', title: 'Morning Rundown' },
-            { type: 'global', title: 'Morning Rundown' }
-          ]
-        }
-      }
-    },
-    async (args = {}) => {
-      const payload = buildCurrentRundown(args?.date || null);
-      return {
-        content: [{ type: 'text', text: summarizeRundownForModel(payload) }],
-        structuredContent: payload
-      };
-    }
-  );
-
-  registerAppTool(
-    server,
-    'save_rundown_snapshot',
-    {
-      title: 'Guardar snapshot Morning Rundown',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      description:
-        'Guarda un snapshot diario estructurado (bloqueos, agenda, correos urgentes, PRs/issues de GitHub, Notion y siguiente tarea recomendada) para el dashboard Morning Rundown.',
-      inputSchema: SnapshotInputSchema,
-      _meta: { ui: { resourceUri: RUNDOWN_APP_URI } }
-    },
-    async (args) => {
-      const saved = saveSnapshot(getEffectiveDataDir(), args);
-      const payload = buildCurrentRundown(saved.date);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Snapshot Morning Rundown guardado para ${saved.date}.\n${summarizeRundownForModel(payload)}`
-          }
-        ],
-        structuredContent: payload
-      };
-    }
-  );
-
   registerAppTool(
     server,
     'rundown_refresh',
     {
       title: 'Refrescar Morning Rundown',
       annotations: readOnlyAnnotations,
-      description: 'Recarga la salud en vivo del portfolio y el snapshot seleccionado sin consumir tokens del modelo.',
+      description: 'Recarga el snapshot seleccionado y los bloqueos en vivo del portfolio sin consumir tokens del modelo.',
       inputSchema: z.object({
-        date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional()
+        date: z.string().regex(DATE_RE).optional(),
+        root: z.string().optional()
       }),
-      _meta: rundownAppOnlyMeta
+      _meta: appOnlyMeta
     },
     async (args = {}) => {
-      const payload = buildCurrentRundown(args?.date || null);
+      const portfolio = loadCurrentPortfolio(args?.root || null, 12);
+      const rundown = buildCurrentRundown(args?.date || null, portfolio);
       return {
-        content: [{ type: 'text', text: summarizeRundownForModel(payload) }],
-        structuredContent: payload
+        content: [{ type: 'text', text: `Rundown actualizado (${rundown.selectedDate || rundown.today}).` }],
+        structuredContent: { rundown, portfolio }
       };
     }
   );

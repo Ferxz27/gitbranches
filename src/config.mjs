@@ -168,6 +168,7 @@ export function isValidTimezone(tz) {
 
 export function normalizeRundownConfig(rawRundown, configBaseDir = null, preset = WORKFLOW_PRESETS.default) {
   const raw = rawRundown && typeof rawRundown === 'object' ? rawRundown : {};
+  const enabled = raw.enabled === undefined ? true : Boolean(raw.enabled);
   let dataDir = DEFAULT_RUNDOWN_DIR;
   if (typeof raw.dataDir === 'string' && raw.dataDir.trim()) {
     const trimmed = raw.dataDir.trim();
@@ -178,7 +179,7 @@ export function normalizeRundownConfig(rawRundown, configBaseDir = null, preset 
     ? raw.sources.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
     : [...preset.rundownSources];
 
-  return { dataDir, timezone, sources };
+  return { enabled, dataDir, timezone, sources };
 }
 
 export function normalizeReviewGateConfig(rawReviewGate, preset = WORKFLOW_PRESETS.default) {

@@ -8,8 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   createGitBranchesMcpServer,
-  PORTFOLIO_APP_URI,
-  RUNDOWN_APP_URI
+  APP_URI
 } from '../server/index.mjs';
 import {
   saveSnapshot,
@@ -172,7 +171,7 @@ test('rundown-store valida fechas, evita path traversal y calcula diff día a d�
   }
 });
 
-test('MCP server unificado expone 2 recursos ui://, 2 entrypoints y responde todas las herramientas sobre InMemoryTransport', async () => {
+test('MCP server unificado expone 1 recurso ui://, 1 único entrypoint visual y responde todas las herramientas sobre InMemoryTransport', async () => {
   const fx = createFixtureWorkspace();
   const server = createGitBranchesMcpServer({
     configPath: fx.configPath,
@@ -181,19 +180,19 @@ test('MCP server unificado expone 2 recursos ui://, 2 entrypoints y responde tod
     pluginsDir: join(fx.root, 'no-plugins')
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: 'test-client', version: '2.0.0' });
 
   try {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
     const { resources } = await client.listResources();
     const uris = resources.map((r) => r.uri);
-    assert.ok(uris.includes(PORTFOLIO_APP_URI));
-    assert.ok(uris.includes(RUNDOWN_APP_URI));
+    assert.deepEqual(uris, [APP_URI], 'Debe exponer únicamente 1 recurso UI unificado');
 
     const { tools } = await client.listTools();
     const toolNames = tools.map((t) => t.name);
     for (const expected of [
+      'open_gitbranches',
       'open_portfolio',
       'portfolio_refresh',
       'portfolio_project_detail',
@@ -206,32 +205,50 @@ test('MCP server unificado expone 2 recursos ui://, 2 entrypoints y responde tod
       assert.ok(toolNames.includes(expected), `Falta herramienta MCP: ${expected}`);
     }
 
-    const portfolioRes = await client.callTool({ name: 'open_portfolio', arguments: {} });
-    assert.equal(portfolioRes.structuredContent.portfolio.metrics.totalProjects, 1);
-    assert.ok(portfolioRes.structuredContent.portfolio.projects[0].git.dag.nodes.length >= 2);
+    // Verify ONLY open_gitbranches declares sidebar/aux_pane entrypoints
+    const toolsWithEntrypoints = tools.filter((t) => t._meta?.['com.google.antigravity/ui']?.entrypoints?.length > 0);
+    assert.deepEqual(
+      toolsWithEntrypoints.map((t) => t.name),
+      ['open_gitbranches'],
+      'Solo open_gitbranches debe exponer entrypoints visuales para evitar iconos duplicados'
+    );
+
+    const unifiedRes = await client.callTool({ name: 'open_gitbranches', arguments: {} });
+    assert.equal(unifiedRes.structuredContent.portfolio.metrics.totalProjects, 1);
+    assert.ok(unifiedRes.structuredContent.portfolio.projects[0].git.dag.nodes.length >= 2);
+    assert.equal(unifiedRes.structuredContent.initialTab, 'portfolio');
+    assert.equal(unifiedRes.structuredContent.rundown.liveBlockers.length, 1);
+
+    const portfolioAlias = await client.callTool({ name: 'open_portfolio', arguments: {} });
+    assert.equal(portfolioAlias.structuredContent.initialTab, 'portfolio');
+    assert.equal(portfolioAlias.structuredContent.portfolio.metrics.totalProjects, 1);
 
     const saveRes = await client.callTool({
       name: 'save_rundown_snapshot',
       arguments: {
         date: '2026-12-20',
         summary: 'Resumen de prueba',
-        nextAction: { title: 'Mergear claude/dm-02' }
+        nextAction: { title: 'Mergear claude/dm-02', project: 'demo-service' }
       }
     });
-    assert.equal(saveRes.structuredContent.snapshot.date, '2026-12-20');
-    assert.equal(saveRes.structuredContent.livePortfolio.metrics.totalProjects, 1);
+    assert.equal(saveRes.structuredContent.rundown.snapshot.date, '2026-12-20');
+    assert.equal(saveRes.structuredContent.portfolio.metrics.totalProjects, 1);
 
-    const rundownRes = await client.callTool({ name: 'open_morning_rundown', arguments: {} });
-    assert.equal(rundownRes.structuredContent.snapshot.nextAction.title, 'Mergear claude/dm-02');
+    const rundownAlias = await client.callTool({ name: 'open_morning_rundown', arguments: {} });
+    assert.equal(rundownAlias.structuredContent.initialTab, 'rundown');
+    assert.equal(rundownAlias.structuredContent.rundown.snapshot.nextAction.title, 'Mergear claude/dm-02');
 
-    // Verify bundled HTML single-file assets exist and contain valid MCP App HTML + SVG renderer
-    const portfolioHtmlPath = resolve(import.meta.dirname, '..', 'dist', 'portfolio-app.html');
-    const rundownHtmlPath = resolve(import.meta.dirname, '..', 'dist', 'rundown-app.html');
-    assert.ok(existsSync(portfolioHtmlPath), 'Debe existir mcp/dist/portfolio-app.html');
-    assert.ok(existsSync(rundownHtmlPath), 'Debe existir mcp/dist/rundown-app.html');
-    const portfolioHtml = readFileSync(portfolioHtmlPath, 'utf8');
-    assert.match(portfolioHtml, /color-scheme/);
-    assert.match(portfolioHtml, /Grafo Real \(DAG\)/);
+    // Verify single bundled HTML artifact exists and legacy split bundles are absent
+    const appHtmlPath = resolve(import.meta.dirname, '..', 'dist', 'gitbranches-app.html');
+    const legacyPortfolioPath = resolve(import.meta.dirname, '..', 'dist', 'portfolio-app.html');
+    const legacyRundownPath = resolve(import.meta.dirname, '..', 'dist', 'rundown-app.html');
+    assert.ok(existsSync(appHtmlPath), 'Debe existir mcp/dist/gitbranches-app.html');
+    assert.ok(!existsSync(legacyPortfolioPath), 'No debe quedar mcp/dist/portfolio-app.html');
+    assert.ok(!existsSync(legacyRundownPath), 'No debe quedar mcp/dist/rundown-app.html');
+    const appHtml = readFileSync(appHtmlPath, 'utf8');
+    assert.match(appHtml, /color-scheme/);
+    assert.match(appHtml, /Grafo Real \(DAG\)/);
+    assert.match(appHtml, /Resumen ejecutivo y foco del d(?:í|\\xED)a/);
   } finally {
     await client.close();
     await server.close();

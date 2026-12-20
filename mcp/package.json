@@ -1,12 +1,12 @@
 {
   "name": "gitbranches-mcp",
-  "version": "1.0.0",
-  "description": "Unified MCP App server for GitBranches: interactive Worktree/DAG Portfolio visualizer + Pre-Merge Review Gate + Morning Rundown.",
+  "version": "2.0.0",
+  "description": "Unified single MCP App server for GitBranches (Hoy / Portfolio SVG & DAG / Worktrees / Pre-Merge).",
   "private": true,
   "type": "module",
   "scripts": {
     "build:ui": "node scripts/build-ui.mjs",
-    "check": "node --check server/index.mjs server/portfolio-service.mjs server/rundown-store.mjs scripts/build-ui.mjs ui/shared-styles.mjs ui/portfolio-app.mjs ui/rundown-app.mjs",
+    "check": "node --check server/index.mjs server/portfolio-service.mjs server/rundown-store.mjs scripts/build-ui.mjs ui/shared-styles.mjs ui/app.mjs ui/views/rundown-view.mjs ui/views/portfolio-view.mjs ui/views/worktrees-view.mjs ui/views/review-view.mjs",
     "test": "node --test tests/*.test.mjs",
     "verify": "npm run check && npm run build:ui && npm test"
   },

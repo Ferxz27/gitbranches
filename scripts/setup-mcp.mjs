@@ -61,15 +61,15 @@ export function buildAntigravityPluginFiles({
 
   const pluginJson = {
     name: safeName,
-    displayName: 'GitBranches · Portfolio, Worktrees & Morning Rundown',
-    version: '1.0.0',
+    displayName: 'GitBranches',
+    version: '2.0.0',
     description:
-      'MCP App todo-en-uno de GitBranches: visualización gráfica SVG de worktrees y carriles por agente, grafo DAG interactivo, compuerta de revisión pre-merge y Morning Rundown configurable.',
+      'MCP App unificada todo-en-uno de GitBranches (4 pestañas: Hoy / Morning Rundown, Portfolio SVG/DAG, Worktrees y DAG, y Pre-Merge).',
     logo: 'assets/logo.svg',
     suggestedPrompts: [
-      'Abre GitBranches Portfolio y revisa el diagrama de worktrees y grafo DAG de mis repositorios',
-      'Prepara la compuerta de revisión pre-merge de mi rama activa sin modificar Git',
-      'Abre Morning Rundown y actualiza el snapshot diario con mis fuentes conectadas'
+      'Abre GitBranches en la pestaña Portfolio y revisa el diagrama de worktrees y grafo DAG',
+      'Abre GitBranches en Hoy para revisar bloqueos activos, agenda y Morning Rundown',
+      'Prepara la compuerta Pre-Merge de mi rama activa en GitBranches sin modificar Git'
     ],
     metadata: {
       workflowPreset: presetInfo.id
@@ -246,7 +246,7 @@ if (isDirectEntry()) {
       runNpmInMcp(['install', '--no-audit', '--no-fund']);
     }
     if (!skipBuild) {
-      console.log('[setup:mcp] Empaquetando MCP Apps (Portfolio & Worktrees + Morning Rundown)...');
+      console.log('[setup:mcp] Empaquetando MCP App unificada (GitBranches)...');
       runMcpUiBuild();
     }
   }
@@ -262,7 +262,7 @@ if (isDirectEntry()) {
       dryRun
     });
     console.log(`[setup:mcp] Plugin Antigravity ${dryRun ? '(dry-run) ' : ''}listo en: ${installed.targetDir}`);
-    console.log(`[setup:mcp] Entrypoints: "GitBranches Portfolio" y "Morning Rundown"`);
+    console.log(`[setup:mcp] Entrypoint único: "GitBranches" (4 pestañas: Hoy, Portfolio, Worktrees y DAG, Pre-Merge)`);
   } else {
     console.log(`\n=== Configuración MCP para ${client} ===\n`);
     console.log(
