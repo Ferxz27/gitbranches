@@ -167,14 +167,13 @@ export function buildProjectEvaluation(folder, docs, gitInfo, carteraEntry) {
         : 'Fase Inicial · Pendiente de Brief y Plan';
 
   if (deployCheck.verified) {
-    if (totalTasks === 0 || completedTasks >= totalTasks || taskRatio >= 0.98) {
-      progressPercent = 100;
-      deploymentState = deployCheck.stateLabel || 'Desplegado y Operativo en Producción (100%)';
+    const remainingTasks = Math.max(0, totalTasks - completedTasks);
+    progressPercent = 100;
+    deploymentState = deployCheck.stateLabel || 'Desplegado y Operativo en Producción (100%)';
+    if (totalTasks === 0 || remainingTasks === 0) {
       stageLabel = 'Fase 5/5 · Servicio Desplegado y Verificado en Producción';
     } else {
-      progressPercent = Math.min(95, developmentProgress + 5);
-      deploymentState = `${deployCheck.stateLabel} (Desarrollo en curso)`;
-      stageLabel = `Fase 4/5 · Despliegue Preliminar Activo (${completedTasks}/${totalTasks} tareas completadas)`;
+      stageLabel = `Fase 5/5 · En Producción · ${remainingTasks} tarea(s) en iteración`;
     }
   } else if (totalTasks > 0 && completedTasks >= totalTasks) {
     if (deployCheck.method === 'bundle_only') {

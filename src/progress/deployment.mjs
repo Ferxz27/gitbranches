@@ -418,17 +418,20 @@ export function verifyProjectDeploymentSync({
 
   const hasPostDeployCommits = Boolean(hasSuccessWitness && !commitMatchesWitness);
 
-  const isCachedProbeValid = Boolean(
+  const cachedProbeMatchesUrl = Boolean(
     cachedProbe?.verified === true &&
-    (!url || !cachedProbe.url || normalizeUrlKey(cachedProbe.url) === normalizeUrlKey(url)) &&
-    (() => {
-      const checkedMs = Date.parse(cachedProbe.checkedAt || '');
-      return !Number.isNaN(checkedMs) && Date.now() - checkedMs <= probeCacheTtlMs;
-    })()
+    (!url || !cachedProbe.url || normalizeUrlKey(cachedProbe.url) === normalizeUrlKey(url))
   );
+  const cachedCheckedMs = Date.parse(cachedProbe?.checkedAt || '');
+  const isCachedProbeFresh = Boolean(
+    cachedProbeMatchesUrl &&
+    !Number.isNaN(cachedCheckedMs) &&
+    Date.now() - cachedCheckedMs <= probeCacheTtlMs
+  );
+  const isCachedProbeStale = Boolean(cachedProbeMatchesUrl && !isCachedProbeFresh);
 
   if (type === 'web') {
-    if (isCachedProbeValid) {
+    if (cachedProbeMatchesUrl) {
       const effectiveCommit = cachedProbe.remoteCommit || witnessCommit || cachedProbe.deployedCommit || null;
       const cachedHasDrift = Boolean(
         rootCommit && effectiveCommit && !commitsMatch(rootCommit, effectiveCommit)
@@ -444,6 +447,7 @@ export function verifyProjectDeploymentSync({
         ...cachedProbe,
         type: 'web',
         cached: true,
+        staleCache: isCachedProbeStale,
         deployedCommit: effectiveCommit || undefined,
         commitParity,
         hasPostDeployCommits: effectiveDrift,
@@ -726,6 +730,7 @@ export async function verifyProjectDeploymentAsync({
         ...syncResult,
         verified: true,
         cached: false,
+        staleCache: false,
         liveStatus: primaryRes.status,
         method: 'live_http',
         url: primarySite.url,
@@ -750,6 +755,7 @@ export async function verifyProjectDeploymentAsync({
         ...syncResult,
         verified: false,
         cached: false,
+        staleCache: false,
         liveStatus: primaryRes.status,
         checkedAt,
         remoteCommit: remoteCommit || undefined,

@@ -356,7 +356,7 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
     let currentOwnerColIndex = -1;
     let currentTableColCount = 0;
     const explicitStatusCellRe =
-      /^\s*(Completad[oa]|Verificad[oa]|Entregad[oa]|Configurad[oa]|Documentad[oa]|Preparad[oa]|Cerrad[oa]|Absorbid[oa]|Done|En curso|Activa|En progreso|In progress|Pendiente|En espera|Propuesta|Planificada|Todo|Cancelad[oa]|Fuera de alcance)\b/i;
+      /^\s*(Completad[oa]|Verificad[oa]|Entregad[oa]|Configurad[oa]|Documentad[oa]|Preparad[oa]|Cerrad[oa]|Absorbid[oa]|Done|En curso|Activa|En progreso|In progress|Vista previa|Pendiente|En espera|Propuesta|Planificada|Todo|Cancelad[oa]|Sustituid[oa]|Reemplazad[oa]|Fuera de alcance)\b/i;
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
@@ -432,7 +432,7 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
       const cleanStatusTarget = statusTarget.replace(/\*\*/g, '').trim();
 
       let status = 'pendiente';
-      if (/Cancelad[oa]|Fuera de alcance/i.test(cleanStatusTarget)) {
+      if (/Cancelad[oa]|Fuera de alcance|Sustituid[oa]|Reemplazad[oa]/i.test(cleanStatusTarget)) {
         status = 'cancelada';
       } else if (/^Pendiente\b/i.test(cleanStatusTarget)) {
         status = 'pendiente';
@@ -445,7 +445,7 @@ export function parseMarkdownTasks(planText, coordText = '', agents = []) {
           : !/Propuesta|En espera/i.test(cleanStatusTarget))
       ) {
         status = 'completada';
-      } else if (/En curso|Activa|En progreso|In progress|Asignado\s*\/\s*Listo/i.test(cleanStatusTarget)) {
+      } else if (/En curso|Activa|En progreso|In progress|Asignado\s*\/\s*Listo|Vista previa/i.test(cleanStatusTarget)) {
         status = 'en_curso';
       } else if (/En espera|Pendiente|Propuesta|Planificada|Todo/i.test(cleanStatusTarget)) {
         status = 'pendiente';

@@ -708,3 +708,231 @@ test('Detección multi-sitio (público + admin Access) desde workflow y paridad 
     rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('Caché HTTP vencida (>24 h) en modo offline mantiene verified: true con staleCache: true hasta que falle sonda o cambie URL', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-stale-cache-'));
+  const noProfiles = join(tempRoot, 'none.json');
+  try {
+    const staleDir = join(tempRoot, 'Web-Stale');
+    mkdirSync(join(staleDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(staleDir, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| WS-001 | Deploy | Agente | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(staleDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Web Stale', deployment: { type: 'web', url: 'https://stale.example.dev' } }),
+      'utf8'
+    );
+
+    const freshDir = join(tempRoot, 'Web-Fresh');
+    mkdirSync(join(freshDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(freshDir, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| WF-001 | Deploy | Agente | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(freshDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Web Fresh', deployment: { type: 'web', url: 'https://fresh.example.dev' } }),
+      'utf8'
+    );
+
+    const urlChangedDir = join(tempRoot, 'Web-UrlChanged');
+    mkdirSync(join(urlChangedDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(urlChangedDir, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| WU-001 | Deploy | Agente | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(urlChangedDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Web UrlChanged', deployment: { type: 'web', url: 'https://new-url.example.dev' } }),
+      'utf8'
+    );
+
+    const failedDir = join(tempRoot, 'Web-Failed');
+    mkdirSync(join(failedDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(failedDir, 'docs', 'PLAN.md'),
+      '| ID | Tarea | Ejecutor | Estado |\n| --- | --- | --- | --- |\n| WL-001 | Deploy | Agente | Completada |\n',
+      'utf8'
+    );
+    writeFileSync(
+      join(failedDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Web Failed', deployment: { type: 'web', url: 'https://failed.example.dev' } }),
+      'utf8'
+    );
+
+    const oldCheckedAt = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const recentCheckedAt = new Date().toISOString();
+
+    mkdirSync(join(tempRoot, 'dist'), { recursive: true });
+    writeFileSync(
+      join(tempRoot, 'dist', '.probe-cache.json'),
+      JSON.stringify({
+        'Web-Stale': {
+          verified: true,
+          type: 'web',
+          url: 'https://stale.example.dev',
+          liveStatus: 200,
+          method: 'live_http',
+          checkedAt: oldCheckedAt
+        },
+        'Web-Fresh': {
+          verified: true,
+          type: 'web',
+          url: 'https://fresh.example.dev',
+          liveStatus: 200,
+          method: 'live_http',
+          checkedAt: recentCheckedAt
+        },
+        'Web-UrlChanged': {
+          verified: true,
+          type: 'web',
+          url: 'https://old-url.example.dev',
+          liveStatus: 200,
+          method: 'live_http',
+          checkedAt: oldCheckedAt
+        },
+        'Web-Failed': {
+          verified: false,
+          type: 'web',
+          url: 'https://failed.example.dev',
+          liveStatus: 503,
+          checkedAt: recentCheckedAt
+        }
+      }),
+      'utf8'
+    );
+
+    const portfolio = collectPortfolioData(tempRoot, { profilesPath: noProfiles });
+
+    const staleProj = portfolio.projects.find((p) => p.folder === 'Web-Stale');
+    assert.equal(staleProj.deployCheck.verified, true);
+    assert.equal(staleProj.deployCheck.cached, true);
+    assert.equal(staleProj.deployCheck.staleCache, true);
+    assert.equal(staleProj.progressPercent, 100);
+
+    const freshProj = portfolio.projects.find((p) => p.folder === 'Web-Fresh');
+    assert.equal(freshProj.deployCheck.verified, true);
+    assert.equal(freshProj.deployCheck.cached, true);
+    assert.equal(freshProj.deployCheck.staleCache, false);
+    assert.equal(freshProj.progressPercent, 100);
+
+    const changedProj = portfolio.projects.find((p) => p.folder === 'Web-UrlChanged');
+    assert.equal(changedProj.deployCheck.verified, false);
+
+    const failedProj = portfolio.projects.find((p) => p.folder === 'Web-Failed');
+    assert.equal(failedProj.deployCheck.verified, false);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Proyecto desplegado en producción mantiene 100% y stageLabel de iteración con tareas post-despliegue pendientes/en curso', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-prod-stable-'));
+  const noProfiles = join(tempRoot, 'none.json');
+  try {
+    const iterDir = join(tempRoot, 'Prod-Iter');
+    mkdirSync(join(iterDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(iterDir, 'docs', 'PLAN.md'),
+      [
+        '| ID | Tarea | Ejecutor | Estado |',
+        '| --- | --- | --- | --- |',
+        '| PI-001 | Base | Codex | Completada |',
+        '| PI-002 | Deploy | Codex | Completada |',
+        '| PI-003 | SEO | Codex | Completada |',
+        '| PI-004 | Experimento UI | Codex | En curso |',
+        '| PI-005 | Ajuste copy | Codex | Pendiente |'
+      ].join('\n'),
+      'utf8'
+    );
+    writeFileSync(
+      join(iterDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Prod Iter', deployment: { type: 'web', url: 'https://prod-iter.example.dev', witnessFile: '.deployment.json' } }),
+      'utf8'
+    );
+    writeFileSync(
+      join(iterDir, '.deployment.json'),
+      JSON.stringify({ status: 'success', url: 'https://prod-iter.example.dev', deployedAt: '2026-12-01T12:00:00Z' }),
+      'utf8'
+    );
+
+    const doneDir = join(tempRoot, 'Prod-Done');
+    mkdirSync(join(doneDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(doneDir, 'docs', 'PLAN.md'),
+      [
+        '| ID | Tarea | Ejecutor | Estado |',
+        '| --- | --- | --- | --- |',
+        '| PD-001 | Base | Codex | Completada |',
+        '| PD-002 | Antigua | Codex | Cancelada |'
+      ].join('\n'),
+      'utf8'
+    );
+    writeFileSync(
+      join(doneDir, 'proyecto.json'),
+      JSON.stringify({ name: 'Prod Done', deployment: { type: 'web', url: 'https://prod-done.example.dev', witnessFile: '.deployment.json' } }),
+      'utf8'
+    );
+    writeFileSync(
+      join(doneDir, '.deployment.json'),
+      JSON.stringify({ status: 'success', url: 'https://prod-done.example.dev', deployedAt: '2026-12-01T12:00:00Z' }),
+      'utf8'
+    );
+
+    const portfolio = collectPortfolioData(tempRoot, { profilesPath: noProfiles });
+
+    const iterProj = portfolio.projects.find((p) => p.folder === 'Prod-Iter');
+    assert.equal(iterProj.deployCheck.verified, true);
+    assert.equal(iterProj.progressPercent, 100);
+    assert.equal(iterProj.stageLabel, 'Fase 5/5 · En Producción · 2 tarea(s) en iteración');
+    assert.doesNotMatch(iterProj.stageLabel, /Despliegue Preliminar Activo/i);
+    assert.equal(iterProj.deploymentState, iterProj.deployCheck.stateLabel);
+
+    const doneProj = portfolio.projects.find((p) => p.folder === 'Prod-Done');
+    assert.equal(doneProj.deployCheck.verified, true);
+    assert.equal(doneProj.progressPercent, 100);
+    assert.equal(doneProj.stageLabel, 'Fase 5/5 · Servicio Desplegado y Verificado en Producción');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Parser Markdown clasifica Sustituid[oa]/Reemplazad[oa] como cancelada y Vista previa como en_curso', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'gb-plan-statuses-'));
+  const projDir = join(tempRoot, 'App-Statuses');
+  try {
+    mkdirSync(join(projDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(projDir, 'docs', 'PLAN.md'),
+      [
+        '| ID | Tarea | Ejecutor | Estado | Notas |',
+        '| --- | --- | --- | --- | --- |',
+        '| SU-045 | Tipografía legible | Codex | Vista previa local. Cierre pendiente de auditoría | OK |',
+        '| SU-046 | Pista temporal | Codex | Sustituida por SU-047 | Reemplazada |',
+        '| SU-047 | Variante antigua | Codex | Sustituido | Histórico |',
+        '| SU-048 | Flujo previo | Codex | Reemplazada por SU-050 | Histórico |',
+        '| SU-049 | Ajuste previo | Codex | Reemplazado | Histórico |',
+        '| SU-050 | Base | Codex | Completada | Listo |'
+      ].join('\n'),
+      'utf8'
+    );
+
+    const portfolio = collectPortfolioData(tempRoot, { profilesPath: join(tempRoot, 'none.json') });
+    const proj = portfolio.projects[0];
+    const byId = Object.fromEntries(proj.tasks.map((t) => [t.id, t]));
+
+    assert.equal(byId['SU-045'].status, 'en_curso');
+    assert.equal(byId['SU-046'].status, 'cancelada');
+    assert.equal(byId['SU-047'].status, 'cancelada');
+    assert.equal(byId['SU-048'].status, 'cancelada');
+    assert.equal(byId['SU-049'].status, 'cancelada');
+    assert.equal(byId['SU-050'].status, 'completada');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
