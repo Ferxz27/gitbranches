@@ -25,7 +25,7 @@ $wsh = New-Object -ComObject WScript.Shell
 $sc = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath = $targetCmd
 $sc.WorkingDirectory = $AppRoot
-$sc.Description = "GitBranches - Dashboard de Cartera, Progreso y Ramas Git (ECC)"
+$sc.Description = "GitBranches - Dashboard de Ramas, Worktrees y Progreso Git"
 $sc.IconLocation = "$icoPath,0"
 $sc.WindowStyle = 7  # Minimizado para abrir el navegador limpiamente
 $sc.Save()

@@ -1,4 +1,4 @@
 @echo off
-title GitBranches - Dashboard de Cartera y Ramas Git (ECC)
+title GitBranches - Dashboard de Ramas y Worktrees Git
 cd /d "%~dp0"
 node src\index.mjs --serve --open --port 4320

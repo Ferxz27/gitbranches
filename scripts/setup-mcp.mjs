@@ -8,6 +8,8 @@
  * - Claude Code / Claude Desktop (prints ready-to-paste mcpServers JSON)
  * - Cursor (prints .cursor/mcp.json snippet)
  * - Codex (prints ~/.codex/config.toml snippet)
+ * - Windsurf (prints mcp_config.json snippet)
+ * - VS Code (prints .vscode/mcp.json snippet with servers.gitbranches.type="stdio")
  * - Any MCP-compatible client (--client print)
  */
 
@@ -20,7 +22,9 @@ import {
   DEFAULT_CONFIG_PATH,
   WORKFLOW_PRESETS,
   createDefaultConfig,
+  isValidTimezone,
   loadConfig,
+  normalizeAgentsConfig,
   saveConfig,
   validateDirectoryPath
 } from '../src/config.mjs';
@@ -38,6 +42,137 @@ export function normalizePluginName(rawName = 'gitbranches') {
     throw new Error(`Nombre de plugin inválido "${rawName}". Usa solo minúsculas, números, guiones o guion bajo.`);
   }
   return clean;
+}
+
+export function formatSetupHelp() {
+  return [
+    'Uso: npm run setup:mcp -- [opciones]',
+    '',
+    'Instala dependencias de mcp/, compila la MCP App unificada (mcp/dist/gitbranches-app.html)',
+    'y genera la configuración para tu cliente MCP y tu entorno local (gitbranches.config.json).',
+    '',
+    'Opciones:',
+    '  --client <nombre>      antigravity | claude | cursor | codex | windsurf | vscode | print',
+    '  --preset <id>          default | claude | cursor | ecc | multi-agent',
+    '  --agents <csv>         Lista de agentes/carriles (ej. claude,cursor,copilot)',
+    '  --root <ruta>          Carpeta con repositorios o repositorio Git único',
+    '  --timezone <IANA>      Zona horaria del Morning Rundown (ej. UTC, Europe/Madrid)',
+    '  --data-dir <ruta>      Carpeta de snapshots diarios del Morning Rundown',
+    '  --label <texto>        Etiqueta opcional del workspace (workspaceLabel)',
+    '  --no-rundown           Desactiva la pestaña Hoy (Morning Rundown)',
+    '  --config <ruta>        Ruta alternativa a gitbranches.config.json',
+    '  --plugin-name <nombre> Nombre del plugin local de Antigravity (defecto: gitbranches)',
+    '  --plugins-dir <ruta>   Carpeta de plugins de Antigravity',
+    '  --force-install        Fuerza la reinstalación de dependencias en mcp/',
+    '  --skip-install         Omite la instalación de dependencias en mcp/',
+    '  --skip-build           Omite el empaquetado de mcp/dist/gitbranches-app.html',
+    '  --dry-run              Muestra la configuración sin escribir archivos ni instalar',
+    '  -h, --help             Muestra esta ayuda y sale',
+    ''
+  ].join('\n');
+}
+
+export function parseAgentsCsv(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const ids = raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (ids.length === 0) return null;
+  return normalizeAgentsConfig(ids);
+}
+
+export function getClientTargetHint(client = 'print') {
+  const key = String(client || 'print').trim().toLowerCase();
+  const hints = {
+    antigravity: 'Reinicia o recarga los plugins en Antigravity para abrir "GitBranches" desde la barra lateral o el panel auxiliar.',
+    claude: 'Copia el JSON en tu config de Claude Desktop (claude_desktop_config.json) o ejecuta `claude mcp add-json gitbranches ...` en Claude Code.',
+    cursor: 'Guarda el bloque JSON en .cursor/mcp.json (proyecto) o ~/.cursor/mcp.json (global) y recarga MCP en Cursor.',
+    codex: 'Añade el bloque TOML a ~/.codex/config.toml y reinicia Codex.',
+    windsurf: 'Copia el bloque JSON en ~/.codeium/windsurf/mcp_config.json y recarga los servidores MCP en Windsurf.',
+    vscode: 'Guarda el bloque JSON en .vscode/mcp.json de tu workspace (o en la configuración MCP de usuario) en VS Code.',
+    print: 'Pega el bloque JSON en la sección mcpServers de tu cliente MCP.'
+  };
+  return hints[key] || hints.print;
+}
+
+export function mergeSetupConfig({
+  configPath = DEFAULT_CONFIG_PATH,
+  rootArg = null,
+  preset = 'default',
+  hasExplicitPreset = false,
+  agentsCsv = null,
+  timezone = null,
+  dataDir = null,
+  workspaceLabel = null,
+  disableRundown = false
+} = {}) {
+  const hasTimezone = timezone !== null && timezone !== undefined && String(timezone).trim() !== '';
+  if (hasTimezone && !isValidTimezone(String(timezone).trim())) {
+    throw new Error(`Zona horaria IANA inválida "${timezone}". Ejemplo válido: UTC, Europe/Madrid, America/Mexico_City.`);
+  }
+
+  const resolvedConfigPath = resolve(configPath);
+  const configExists = existsSync(resolvedConfigPath);
+  const validatedRoot = rootArg ? validateDirectoryPath(rootArg) : null;
+  const existingCfg = configExists ? loadConfig(resolvedConfigPath) : null;
+  const effectiveRoot = validatedRoot || existingCfg?.activeRoot || REPO_ROOT;
+  const presetCfg = createDefaultConfig(effectiveRoot, preset);
+  const baseCfg = configExists ? loadConfig(resolvedConfigPath, effectiveRoot) : presetCfg;
+
+  const parsedAgents = parseAgentsCsv(agentsCsv);
+  const nextAgents = parsedAgents
+    ? parsedAgents
+    : hasExplicitPreset || !configExists
+      ? presetCfg.agents
+      : baseCfg.agents;
+
+  const nextWorkflowPreset = hasExplicitPreset || !configExists
+    ? presetCfg.workflowPreset
+    : baseCfg.workflowPreset;
+
+  const nextReviewGate = hasExplicitPreset || !configExists
+    ? presetCfg.reviewGate
+    : baseCfg.reviewGate;
+
+  let nextRoots = baseCfg.roots;
+  if (validatedRoot) {
+    const existsInRoots = baseCfg.roots.some(
+      (r) => resolve(r.path).toLowerCase() === validatedRoot.toLowerCase()
+    );
+    nextRoots = existsInRoots ? baseCfg.roots : [...baseCfg.roots, presetCfg.roots[0]];
+  }
+
+  const nextRundown = {
+    ...(configExists ? baseCfg.rundown : presetCfg.rundown)
+  };
+  if (disableRundown) {
+    nextRundown.enabled = false;
+  }
+  if (hasTimezone) {
+    nextRundown.timezone = String(timezone).trim();
+  }
+  if (dataDir && String(dataDir).trim()) {
+    nextRundown.dataDir = resolve(String(dataDir).trim());
+  }
+
+  let nextWorkspaceLabel = baseCfg.workspaceLabel;
+  if (workspaceLabel !== null && workspaceLabel !== undefined) {
+    nextWorkspaceLabel = String(workspaceLabel).trim().slice(0, 40);
+  } else if (hasExplicitPreset && !baseCfg.workspaceLabel) {
+    nextWorkspaceLabel = presetCfg.workspaceLabel;
+  }
+
+  return {
+    ...baseCfg,
+    workflowPreset: nextWorkflowPreset,
+    workspaceLabel: nextWorkspaceLabel,
+    activeRoot: validatedRoot || baseCfg.activeRoot,
+    agents: nextAgents,
+    roots: nextRoots,
+    rundown: nextRundown,
+    reviewGate: nextReviewGate
+  };
 }
 
 export function buildServerArgs({ repoRoot = REPO_ROOT, configPath = DEFAULT_CONFIG_PATH, dataDir = null } = {}) {
@@ -110,6 +245,22 @@ export function buildClientMcpSnippet({
       `args = [${escapedArgs}]`,
       'env = { GITBRANCHES_MCP_CLIENT = "codex" }'
     ].join('\n');
+  }
+
+  if (normalizedClient === 'vscode') {
+    return JSON.stringify(
+      {
+        servers: {
+          gitbranches: {
+            type: 'stdio',
+            command: 'node',
+            args
+          }
+        }
+      },
+      null,
+      2
+    );
   }
 
   return JSON.stringify(
@@ -201,49 +352,67 @@ function isDirectEntry() {
 
 if (isDirectEntry()) {
   const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(formatSetupHelp());
+    process.exit(0);
+  }
+
   const client =
     parseArg(argv, '--client') ||
     (existsSync(DEFAULT_ANTIGRAVITY_PLUGINS_DIR) ? 'antigravity' : 'print');
+  const hasExplicitPreset = argv.some((a) => a === '--preset' || a.startsWith('--preset='));
   const preset = parseArg(argv, '--preset') || 'default';
+  const agentsCsv = parseArg(argv, '--agents');
   const rootArg = parseArg(argv, '--root');
   const configPath = resolve(parseArg(argv, '--config') || DEFAULT_CONFIG_PATH);
   const pluginName = parseArg(argv, '--plugin-name') || 'gitbranches';
+  const timezone = parseArg(argv, '--timezone');
   const dataDir = parseArg(argv, '--data-dir');
+  const workspaceLabel = parseArg(argv, '--label');
   const pluginsDir = parseArg(argv, '--plugins-dir') || DEFAULT_ANTIGRAVITY_PLUGINS_DIR;
+  const disableRundown = argv.includes('--no-rundown');
+  const forceInstall = argv.includes('--force-install');
   const skipInstall = argv.includes('--skip-install');
   const skipBuild = argv.includes('--skip-build');
   const dryRun = argv.includes('--dry-run');
 
-  if (rootArg) {
-    const validatedRoot = validateDirectoryPath(rootArg);
-    const baseCfg = existsSync(configPath)
-      ? loadConfig(configPath, validatedRoot)
-      : createDefaultConfig(validatedRoot, preset);
-    const presetCfg = createDefaultConfig(validatedRoot, preset);
-    const merged = {
-      ...baseCfg,
-      workflowPreset: presetCfg.workflowPreset,
-      workspaceLabel: baseCfg.workspaceLabel || presetCfg.workspaceLabel,
-      activeRoot: validatedRoot,
-      agents: existsSync(configPath) ? baseCfg.agents : presetCfg.agents,
-      roots: baseCfg.roots.some((r) => resolve(r.path).toLowerCase() === validatedRoot.toLowerCase())
-        ? baseCfg.roots
-        : [...baseCfg.roots, presetCfg.roots[0]]
-    };
-    if (!dryRun) {
-      saveConfig(configPath, merged);
-      console.log(`[setup:mcp] Configuración actualizada en ${configPath}`);
-    }
-  } else if (!existsSync(configPath) && !dryRun) {
-    const cfg = createDefaultConfig(REPO_ROOT, preset);
-    saveConfig(configPath, cfg);
-    console.log(`[setup:mcp] Configuración inicial creada en ${configPath} (preset: ${preset})`);
+  const configExists = existsSync(configPath);
+  const hasConfigFlags = Boolean(
+    rootArg ||
+    hasExplicitPreset ||
+    agentsCsv ||
+    timezone ||
+    dataDir ||
+    workspaceLabel !== null ||
+    disableRundown
+  );
+
+  const mergedConfig = mergeSetupConfig({
+    configPath,
+    rootArg,
+    preset,
+    hasExplicitPreset,
+    agentsCsv,
+    timezone,
+    dataDir,
+    workspaceLabel,
+    disableRundown
+  });
+
+  if (!dryRun && (!configExists || hasConfigFlags)) {
+    saveConfig(configPath, mergedConfig);
+    console.log(`[setup:mcp] Configuración ${configExists ? 'actualizada' : 'creada'} en ${configPath}`);
   }
 
+  const mcpNodeModules = join(REPO_ROOT, 'mcp', 'node_modules');
+  const mcpLockfile = join(REPO_ROOT, 'mcp', 'package-lock.json');
   if (!dryRun) {
-    if (!skipInstall && !existsSync(join(REPO_ROOT, 'mcp', 'node_modules'))) {
-      console.log('[setup:mcp] Instalando dependencias MCP en mcp/...');
-      runNpmInMcp(['install', '--no-audit', '--no-fund']);
+    if (!skipInstall && (forceInstall || !existsSync(mcpNodeModules))) {
+      const npmArgs = existsSync(mcpLockfile)
+        ? ['ci', '--no-audit', '--no-fund']
+        : ['install', '--no-audit', '--no-fund'];
+      console.log(`[setup:mcp] Instalando dependencias MCP en mcp/ (npm ${npmArgs[0]})...`);
+      runNpmInMcp(npmArgs);
     }
     if (!skipBuild) {
       console.log('[setup:mcp] Empaquetando MCP App unificada (GitBranches)...');
@@ -251,23 +420,24 @@ if (isDirectEntry()) {
     }
   }
 
-  if (client.toLowerCase() === 'antigravity') {
+  const normalizedClient = client.toLowerCase();
+  if (normalizedClient === 'antigravity') {
     const installed = installAntigravityPlugin({
       pluginsDir,
       pluginName,
       repoRoot: REPO_ROOT,
       configPath,
       dataDir,
-      preset,
+      preset: mergedConfig.workflowPreset,
       dryRun
     });
     console.log(`[setup:mcp] Plugin Antigravity ${dryRun ? '(dry-run) ' : ''}listo en: ${installed.targetDir}`);
     console.log(`[setup:mcp] Entrypoint único: "GitBranches" (4 pestañas: Hoy, Portfolio, Worktrees y DAG, Pre-Merge)`);
   } else {
-    console.log(`\n=== Configuración MCP para ${client} ===\n`);
+    console.log(`\n=== Configuración MCP para ${normalizedClient} ===\n`);
     console.log(
       buildClientMcpSnippet({
-        client,
+        client: normalizedClient,
         repoRoot: REPO_ROOT,
         configPath,
         dataDir
@@ -275,4 +445,16 @@ if (isDirectEntry()) {
     );
     console.log('');
   }
+
+  const bundlePath = join(REPO_ROOT, 'mcp', 'dist', 'gitbranches-app.html');
+  const bundleStatus = existsSync(bundlePath) ? bundlePath : 'pendiente de compilar (ejecuta sin --skip-build/--dry-run)';
+  const agentIds = mergedConfig.agents.map((a) => a.id).join(', ') || 'ninguno';
+
+  console.log('[setup:mcp] Resumen:');
+  console.log(`  - Config:     ${configPath}${dryRun ? ' (sin escribir: --dry-run)' : ''}`);
+  console.log(`  - Root:       ${mergedConfig.activeRoot}`);
+  console.log(`  - Preset:     ${mergedConfig.workflowPreset} (agentes: ${agentIds})`);
+  console.log(`  - Rundown:    ${mergedConfig.rundown.enabled ? `activo (${mergedConfig.rundown.timezone})` : 'desactivado'}`);
+  console.log(`  - UI bundle:  ${bundleStatus}`);
+  console.log(`  - Siguiente:  ${getClientTargetHint(normalizedClient)}`);
 }

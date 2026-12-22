@@ -27,9 +27,9 @@ Si un usuario te pide **instalar, configurar GitBranches, conectar los MCP Apps 
    - Crear o actualizar `gitbranches.config.json` en la raíz del repositorio (ignorado por Git; **nunca** commitearlo ni subir rutas privadas).
    - Validar que todas las rutas en `roots` existan realmente en el equipo del usuario.
 4. **Instalar y conectar el servidor MCP unificado (opcional pero recomendado):**
-   - Ejecutar `npm run setup:mcp` (acepta `--client antigravity|claude|cursor|codex|print`, `--preset <id>`, `--root <ruta>`, `--data-dir <ruta>`):
-     - **Antigravity:** instala dependencias en `mcp/`, empaqueta la MCP App unificada (`mcp/dist/gitbranches-app.html`) y crea el plugin en `~/.gemini/config/plugins/gitbranches/` con el entrypoint único **`GitBranches`**.
-     - **Claude / Cursor / Codex:** instala, empaqueta y muestra la configuración exacta `mcpServers` (JSON o TOML) lista para pegar.
+   - Ejecutar `npm run setup:mcp` (acepta `--client antigravity|claude|cursor|codex|windsurf|vscode|print`, `--preset <id>`, `--agents <csv>`, `--root <ruta>`, `--timezone <IANA>`, `--data-dir <ruta>`, `--label <texto>`, `--no-rundown`, `--force-install`, `--dry-run`, `--help`):
+     - **Antigravity:** instala dependencias en `mcp/` (`npm ci`), empaqueta la MCP App unificada (`mcp/dist/gitbranches-app.html`) y crea el plugin en `~/.gemini/config/plugins/gitbranches/` con el entrypoint único **`GitBranches`**.
+     - **Claude / Cursor / Codex / Windsurf / VS Code / genérico:** instala, empaqueta y muestra la configuración exacta (`mcpServers`, TOML o `servers`) lista para pegar en el cliente correspondiente.
 5. **Verificar funcionamiento real:**
    - Ejecutar `npm run verify:all` (comprueba sintaxis ESM del core, tests del core, build de las MCP Apps y tests del servidor MCP sobre `InMemoryTransport`).
    - Ejecutar `npm run build` para validar el escaneo del workspace del usuario.
@@ -54,7 +54,8 @@ Si un usuario te pide **instalar, configurar GitBranches, conectar los MCP Apps 
 
 - `npm start` / `npm run open` — Levanta el dashboard web local + SSE en `http://127.0.0.1:4320`.
 - `npm run shortcut` — Crea el acceso directo en el Escritorio (Windows, macOS o Linux).
-- `npm run setup:mcp` — Instala, compila y configura el servidor MCP unificado (Portfolio + Morning Rundown) para Antigravity, Claude, Cursor o Codex.
+- `npm run setup:mcp` — Instala, compila y configura el servidor MCP unificado (Hoy, Portfolio, Worktrees y Pre-Merge) para Antigravity, Claude, Cursor, Codex, Windsurf o VS Code.
+- `npm run mcp:install` — Instala dependencias reproducibles en `mcp/` (`npm ci --no-audit --no-fund`).
 - `npm run build` — Genera artefactos estáticos del dashboard web en `dist/`.
 - `npm run check` / `npm test` — Verifica sintaxis y tests del core cero dependencias.
 - `npm run mcp:build` / `npm run mcp:test` — Compila y verifica las MCP Apps y el servidor MCP.

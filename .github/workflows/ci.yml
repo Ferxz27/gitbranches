@@ -29,3 +29,7 @@ jobs:
       - name: Verify MCP server, UI bundles, and tests
         working-directory: mcp
         run: npm run verify
+      - name: Smoke-test MCP setup CLI (help and dry-run)
+        run: |
+          node scripts/setup-mcp.mjs --help
+          node scripts/setup-mcp.mjs --dry-run --client print --preset multi-agent --root . --timezone UTC
